@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-01T22:38:43.231Z",
+  "generatedAt": "2026-11-09T00:17:28.115Z",
   "places": {
-    "total": 4085,
-    "withKakaoId": 3914,
-    "withGoogleId": 3576
+    "total": 4099,
+    "withKakaoId": 3908,
+    "withGoogleId": 3567
   },
   "ratings": {
-    "total": 4083,
-    "withNaver": 4049,
-    "withKakao": 3907,
+    "total": 4080,
+    "withNaver": 4046,
+    "withKakao": 3899,
     "withGoogle": 0,
-    "withHours": 3871,
-    "withMenus": 3859
+    "withHours": 3903,
+    "withMenus": 3910
   }
 }
