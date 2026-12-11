@@ -107,6 +107,9 @@ for (const f of targets) {
 const byFolder = {};
 for (const p of places) byFolder[p.folder] = (byFolder[p.folder] ?? 0) + 1;
 
+const unavailable = places.filter((p) => p.available === false).length;
+const mismatched = places.filter((p) => p.mismatch === true).length;
+
 const stamp = new Date().toISOString().slice(0, 10);
 const out = `raw/myplace-${stamp}.json`;
 const collectedAt = new Date().toISOString();
@@ -127,7 +130,5 @@ fs.writeFileSync(out, JSON.stringify({
   places,
 }, null, 0));
 
-const unavailable = places.filter((p) => p.available === false).length;
-const mismatched = places.filter((p) => p.mismatch === true).length;
 console.log(`\navailable=false ${unavailable}건 · 정보 불일치 ${mismatched}건 · 저장 시각 ${places.filter((p) => p.creationTime).length}건`);
 console.log(`${out} — ${places.length}건`);
