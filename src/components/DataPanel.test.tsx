@@ -35,4 +35,21 @@ describe('DataPanel', () => {
     expect(onImport).toHaveBeenCalledWith('{}');
     expect(await screen.findByText(/새 기록 1개 · 갱신 2개 · 유지 3개/)).toBeInTheDocument();
   });
+
+  it('수집일과 평점 갱신일을 따로 보여 주고, 기록이 없으면 안내한다', () => {
+    const recent = new Date(Date.now() - 86_400_000).toISOString();
+    const { rerender } = render(<DataPanel open onClose={() => undefined} meta={{ ...meta, data: { ...meta.data, myplaceFetchedAt: recent } }} visitCount={0} onExport={() => undefined} onImport={() => ({ imported: 0, updated: 0, kept: 0, total: 0 })} />);
+    expect(screen.getByText('즐겨찾기 수집일')).toBeInTheDocument();
+    expect(screen.getByText('평점 갱신일')).toBeInTheDocument();
+    expect(screen.queryByText(/일째 받지 못했어요/)).not.toBeInTheDocument();
+    rerender(<DataPanel open onClose={() => undefined} meta={meta} visitCount={0} onExport={() => undefined} onImport={() => ({ imported: 0, updated: 0, kept: 0, total: 0 })} />);
+    expect(screen.getByText('기록 없음')).toBeInTheDocument();
+  });
+
+  it('즐겨찾기가 14일보다 오래되면 경고를 띄운다', () => {
+    const old = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    render(<DataPanel open onClose={() => undefined} meta={{ ...meta, data: { ...meta.data, myplaceFetchedAt: old } }} visitCount={0} onExport={() => undefined} onImport={() => ({ imported: 0, updated: 0, kept: 0, total: 0 })} />);
+    expect(screen.getByText(/즐겨찾기를 20일째 받지 못했어요/)).toBeInTheDocument();
+    expect(screen.getByText(/쿠키가 만료됐을 수 있어요/)).toBeInTheDocument();
+  });
 });

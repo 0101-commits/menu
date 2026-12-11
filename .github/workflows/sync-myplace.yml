@@ -9,11 +9,10 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
   issues: write
 
 concurrency:
-  group: sync-myplace
+  group: data-main  # enrich.yml 과 같은 그룹: 둘 다 main 에 데이터를 커밋하므로 동시에 돌지 않게 한다
   cancel-in-progress: false
 
 jobs:
@@ -30,6 +29,37 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: 쿠키 교체 알림
+        continue-on-error: true
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          COOKIE_SET_AT: ${{ vars.NAVER_COOKIE_SET_AT }}
+        with:
+          script: |
+            const setAt = (process.env.COOKIE_SET_AT || '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(setAt)) {
+              core.notice('NAVER_COOKIE_SET_AT 변수가 없거나 형식이 다릅니다(YYYY-MM-DD). 쿠키 나이를 확인하지 못했습니다.');
+              return;
+            }
+            const days = Math.floor((Date.now() - Date.parse(`${setAt}T00:00:00Z`)) / 86400000);
+            if (!(days >= 21)) { core.info(`쿠키 설정 후 ${days}일`); return; }
+            const title = '네이버 쿠키 교체 필요';
+            const body = [
+              `NAVER_COOKIE 를 ${setAt} 에 설정했고 ${days}일이 지났습니다. 보통 4주 안팎에 만료되어 즐겨찾기 수집이 멈춥니다.`,
+              '',
+              '교체 방법',
+              '1. 네이버에 로그인한 브라우저에서 쿠키 값을 복사합니다.',
+              '2. `gh secret set NAVER_COOKIE`',
+              `3. \`gh variable set NAVER_COOKIE_SET_AT --body ${new Date().toISOString().slice(0, 10)}\``,
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const { data: open } = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: 'cookie-renew', per_page: 10 });
+            if (open.length) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: open[0].number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body, labels: ['cookie-renew'] });
+            }
 
       - name: 즐겨찾기 수집
         id: fetch
@@ -93,20 +123,42 @@ jobs:
             echo 'PR_BODY_EOF'
           } >> "$GITHUB_OUTPUT"
 
-      - name: PR 생성
-        id: pull_request
-        uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6.1.0
-        with:
-          branch: sync/myplace
-          title: '즐겨찾기 동기화 ${{ github.run_number }}'
-          body: ${{ steps.report.outputs.body }}
-          commit-message: 'chore(data): 네이버 즐겨찾기 동기화'
-          add-paths: |
-            public/data/places.json
-            public/data/ratings.json
-            public/data/meta.json
-            public/data/details.json
-          delete-branch: true
+      - name: 요약에 변경 리포트 싣기
+        run: |
+          {
+            echo '## 즐겨찾기 동기화 결과'
+            cat "${{ steps.report.outputs.file }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 데이터만 main 에 바로 커밋한다(enrich.yml 과 같은 방식). PR 로 남겨 두면 아무도 병합하지 않아
+      # 데이터가 멈추고 다른 커밋과 충돌했다. 변경 내역은 커밋 본문과 실행 요약에 남는다.
+      - name: 커밋
+        id: commit
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git add public/data/places.json public/data/ratings.json public/data/meta.json public/data/details.json
+          if git diff --cached --quiet; then
+            echo '바뀐 데이터가 없습니다.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo 'chore(data): 네이버 즐겨찾기 동기화 (자동)'
+            echo
+            cat "${{ steps.report.outputs.file }}"
+          } > commit-msg.txt
+          git commit -F commit-msg.txt
+          rm commit-msg.txt
+          git pull --rebase origin main
+          git push
+          echo 'pushed=true' >> "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN 으로 민 푸시는 다른 워크플로를 깨우지 않는다. 직접 부른다.
+      - name: 배포 깨우기
+        if: steps.commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run deploy.yml --ref main
 
       - name: 실패 알림 이슈
         if: failure()

@@ -74,7 +74,7 @@ permissions:
 
 # 두 번 겹쳐 돌면 서로의 raw/ 를 덮어쓴다.
 concurrency:
-  group: enrich
+  group: data-main  # sync-myplace.yml 과 같은 그룹: 둘 다 main 에 데이터를 커밋한다
   cancel-in-progress: false
 
 jobs:

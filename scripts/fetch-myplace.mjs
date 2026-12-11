@@ -97,9 +97,12 @@ for (const p of places) byFolder[p.folder] = (byFolder[p.folder] ?? 0) + 1;
 
 const stamp = new Date().toISOString().slice(0, 10);
 const out = `raw/myplace-${stamp}.json`;
+const collectedAt = new Date().toISOString();
 fs.mkdirSync('raw', { recursive: true });
+// build-meta.mjs 가 「즐겨찾기를 네이버에서 마지막으로 받은 시각」으로 읽는다.
+fs.writeFileSync('raw/myplace-fetched-at.txt', `${collectedAt}\n`);
 fs.writeFileSync(out, JSON.stringify({
-  collectedAt: new Date().toISOString(),
+  collectedAt,
   total: places.length,
   byFolder,
   declared,

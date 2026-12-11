@@ -24,6 +24,7 @@ import { useLayoutState } from './hooks/useLayoutState';
 import { useMapState } from './hooks/useMapState';
 import { useSearchState } from './hooks/useSearchState';
 import { useUrlSync } from './hooks/useUrlSync';
+import { favoritesStaleDays } from './lib/meta';
 
 export default function App() {
   const initial = useRef(readUrl()).current;
@@ -34,6 +35,7 @@ export default function App() {
   const [dataPanelOpen, setDataPanelOpen] = useState(false);
 
   const data = useAppData();
+  const favoritesStale = data.metaState.status === 'ready' && favoritesStaleDays(data.metaState.data) !== null;
   const map = useMapState({
     initial,
     places: data.places,
@@ -244,10 +246,13 @@ export default function App() {
                 type="button"
                 data-nodrag
                 onClick={() => setDataPanelOpen(true)}
-                aria-label="데이터와 방문 기록"
-                className="grid place-items-center w-11 h-11 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors"
+                aria-label={favoritesStale ? '데이터와 방문 기록, 즐겨찾기 오래됨' : '데이터와 방문 기록'}
+                className="relative grid place-items-center w-11 h-11 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors"
               >
                 <Database className="w-4 h-4" />
+                {favoritesStale && (
+                  <span aria-hidden="true" className="absolute top-2 right-2 w-2 h-2 rounded-full bg-[var(--matpin-closing)]" />
+                )}
               </button>
               <button
                 type="button"

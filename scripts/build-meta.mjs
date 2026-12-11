@@ -7,9 +7,20 @@ const places = JSON.parse(await readFile('public/data/places.json', 'utf8'));
 const ratings = JSON.parse(await readFile('public/data/ratings.json', 'utf8'));
 const values = Object.values(ratings);
 
+// 즐겨찾기 수집 시각: 이번 실행에서 받았으면 raw 기록, 아니면(보강만 돌릴 때) 이전 meta 값을 그대로 이어받는다.
+const validIso = (value) => (typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null);
+const readOr = async (file) => readFile(file, 'utf8').catch(() => null);
+const fetchedNow = validIso((await readOr('raw/myplace-fetched-at.txt'))?.trim());
+const previous = JSON.parse((await readOr('public/data/meta.json')) ?? 'null');
+const fetchedBefore = validIso(previous?.myplaceFetchedAt);
+const myplaceFetchedAt = [fetchedNow, fetchedBefore].filter(Boolean).sort().at(-1) ?? null;
+const generatedAt = new Date().toISOString();
+
 const meta = {
   version: 1,
-  generatedAt: new Date().toISOString(),
+  generatedAt,
+  ...(myplaceFetchedAt ? { myplaceFetchedAt } : {}),
+  ratingsAt: generatedAt,
   places: {
     total: places.length,
     withKakaoId: places.filter((place) => Boolean(place.kakaoId)).length,

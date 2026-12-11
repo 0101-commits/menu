@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { Callout } from '@seed-design/react';
 import { Database, Download, Upload, X, CheckCircle2, AlertTriangle, Smartphone } from 'lucide-react';
 import { promptInstall, useInstallState } from '../lib/install';
 import type { MetaState } from '../lib/meta';
-import { coverage, formatMetaDate } from '../lib/meta';
+import { coverage, favoritesStaleDays, formatMetaDate, formatMonthDay } from '../lib/meta';
 import type { ImportSummary } from '../lib/visits';
 import { fetchWorkerHealth, RATINGS_API, type WorkerHealth } from '../lib/worker';
 
@@ -129,6 +130,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
   };
 
   const data = meta.status === 'ready' ? meta.data : null;
+  const staleDays = data ? favoritesStaleDays(data) : null;
 
   return (
     <div
@@ -167,9 +169,21 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
                 데이터 정보를 불러오지 못했습니다. 목록과 지도는 그대로 사용할 수 있습니다.
               </p>
             )}
+            {data && staleDays !== null && data.myplaceFetchedAt && (
+              <Callout.Root tone="warning" className="mb-3" role="status">
+                <Callout.Content>
+                  <Callout.Title>즐겨찾기를 {staleDays}일째 받지 못했어요</Callout.Title>
+                  <Callout.Description>
+                    네이버 로그인 쿠키가 만료됐을 수 있어요. 마지막 수집 {formatMonthDay(data.myplaceFetchedAt)}
+                  </Callout.Description>
+                </Callout.Content>
+              </Callout.Root>
+            )}
             {data && (
               <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-sm">
-                <dt className="text-fg-muted">데이터 기준일</dt><dd className="m-0 font-medium">{formatMetaDate(data.generatedAt)}</dd>
+                <dt className="text-fg-muted">즐겨찾기 수집일</dt>
+                <dd className="m-0 font-medium">{data.myplaceFetchedAt ? formatMetaDate(data.myplaceFetchedAt) : '기록 없음'}</dd>
+                <dt className="text-fg-muted">평점 갱신일</dt><dd className="m-0 font-medium">{formatMetaDate(data.ratingsAt ?? data.generatedAt)}</dd>
                 <dt className="text-fg-muted">즐겨찾기</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd>
                 <dt className="text-fg-muted">네이버 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withNaver, data.places.total)}</dd>
                 <dt className="text-fg-muted">카카오 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withKakao, data.places.total)}</dd>
