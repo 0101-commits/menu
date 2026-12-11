@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # 데이터 커밋 뒤 배포 워크플로를 직접 깨우기 위해
   issues: write
 
 concurrency:
