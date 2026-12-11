@@ -19,7 +19,7 @@ function readTextFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('방문기록 파일을 읽지 못했습니다.'));
+    reader.onerror = () => reject(new Error('방문 기록 파일을 읽지 못했습니다. 맛핀에서 내보낸 파일인지 확인한 뒤 다시 선택해 주세요.'));
     reader.readAsText(file);
   });
 }
@@ -48,7 +48,7 @@ function InstallSection() {
             onClick={() => { void promptInstall().then((outcome) => setDeclined(outcome === 'dismissed')); }}
             className="mt-3 w-full inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-primary text-on-primary text-sm font-semibold hover:bg-primary-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <Download className="w-4 h-4" aria-hidden="true" />홈 화면에 설치
+            <Download className="w-4 h-4" aria-hidden="true" />지금 설치
           </button>
         </>
       )}
@@ -57,8 +57,8 @@ function InstallSection() {
           {IS_IOS
             ? '사파리 아래쪽 공유 버튼 › 홈 화면에 추가를 누르세요.'
             : declined
-              ? '설치를 취소했습니다. 페이지를 새로 고치면 다시 설치할 수 있습니다.'
-              : '이 브라우저가 아직 설치를 허락하지 않았습니다. 화면을 한 번 누르고 몇 초 뒤 다시 열어 보세요. 그래도 안 되면 원인을 점검합니다.'}
+              ? '설치를 취소했습니다. 페이지를 새로고침하면 다시 설치할 수 있습니다.'
+              : '지금은 바로 설치할 수 없습니다. 화면을 한 번 누른 뒤 잠시 후 다시 눌러 보거나, 아래 「설치 점검하기」를 눌러 확인해 주세요.'}
         </p>
       )}
       {state === 'unavailable' && !IS_IOS && (
@@ -121,10 +121,10 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
       const summary = onImport(await readTextFile(file));
       setNotice({
         kind: 'ok',
-        text: `복원 완료 · 새 기록 ${summary.imported}개 · 갱신 ${summary.updated}개 · 유지 ${summary.kept}개`,
+        text: `가져오기 완료 · 새 기록 ${summary.imported}개 · 갱신 ${summary.updated}개 · 유지 ${summary.kept}개`,
       });
     } catch (error) {
-      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '방문기록을 복원하지 못했습니다.' });
+      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '방문 기록을 가져오지 못했습니다. 맛핀에서 내보낸 파일인지 확인한 뒤 다시 선택해 주세요.' });
     }
   };
 
@@ -145,7 +145,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
         <header className="sticky top-0 z-10 bg-surface flex items-center justify-between gap-3 px-4 py-3 border-b border-line-subtle">
           <h2 id="data-panel-title" className="m-0 flex items-center gap-2 text-base font-bold">
             <Database className="w-5 h-5 text-primary-fg" aria-hidden="true" />
-            데이터와 내 기록
+            데이터와 방문 기록
           </h2>
           <button
             ref={closeRef}
@@ -164,12 +164,12 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
             {meta.status === 'loading' && <p className="m-0 text-sm text-fg-muted" role="status">정보를 불러오는 중입니다.</p>}
             {meta.status === 'error' && (
               <p className="m-0 text-sm text-[var(--matpin-closing)]" role="status">
-                메타데이터를 불러오지 못했습니다. 목록과 지도는 그대로 사용할 수 있습니다.
+                데이터 정보를 불러오지 못했습니다. 목록과 지도는 그대로 사용할 수 있습니다.
               </p>
             )}
             {data && (
               <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-sm">
-                <dt className="text-fg-muted">생성 기준</dt><dd className="m-0 font-medium">{formatMetaDate(data.generatedAt)}</dd>
+                <dt className="text-fg-muted">데이터 기준일</dt><dd className="m-0 font-medium">{formatMetaDate(data.generatedAt)}</dd>
                 <dt className="text-fg-muted">즐겨찾기</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd>
                 <dt className="text-fg-muted">네이버 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withNaver, data.places.total)}</dd>
                 <dt className="text-fg-muted">카카오 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withKakao, data.places.total)}</dd>
@@ -179,23 +179,23 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
               </dl>
             )}
             <p className="m-0 mt-3 flex items-center gap-1.5 text-xs text-fg-muted" role="status">
-              {health === 'loading' ? '평점 Worker 확인 중' : health === 'error' ? (
-                <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 Worker 연결 안 됨</>
+              {health === 'loading' ? '평점 조회 기능 확인 중' : health === 'error' ? (
+                <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 조회 기능 연결 안 됨</>
               ) : (
-                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 Worker 연결됨 · Google {health.google ? '사용 가능' : '키 없음'} · {health.builtAt}</>
+                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨 · 구글 {health.google ? '사용 가능' : '설정 안 됨'} · {health.builtAt}</>
               )}
             </p>
           </section>
 
           <section className="pt-4 border-t border-line-subtle" aria-labelledby="backup-title">
-            <h3 id="backup-title" className="m-0 text-sm font-bold">방문기록 백업</h3>
+            <h3 id="backup-title" className="m-0 text-sm font-bold">방문 기록 백업</h3>
             <p className="m-0 mt-1 text-xs text-fg-muted">
               이 브라우저에 {visitCount.toLocaleString()}개 기록이 있습니다. 가져오기는 기존 기록과 합치며 더 최신인 방문 시각을 우선합니다.
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => { onExport(); setNotice({ kind: 'ok', text: '방문기록 파일을 저장했습니다.' }); }}
+                onClick={() => { onExport(); setNotice({ kind: 'ok', text: '방문 기록 파일을 저장했습니다.' }); }}
                 className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-surface border border-line text-sm font-semibold hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />내보내기

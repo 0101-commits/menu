@@ -119,9 +119,9 @@ export function summarize(r: Ratings | undefined, means: SourceMeans = DEFAULT_M
 
   const caution =
     spread !== null && spread >= 0.8
-      ? '소스마다 평가가 갈립니다'
+      ? '지도마다 평점이 갈립니다'
       : smallSample
-        ? `${SOURCE_LABEL[smallSample]} 표본이 적습니다`
+        ? `${SOURCE_LABEL[smallSample]} 리뷰가 적습니다`
         : undefined;
 
   return {

@@ -61,7 +61,7 @@ export function useSearchState({
     void geocodePlace(initial.near)
       .then((hits) => {
         if (hits[0]) setNear({ label: initial.near!, lat: hits[0].lat, lng: hits[0].lng });
-        else setSearchNotice(`'${initial.near}' 위치를 찾지 못했습니다.`);
+        else setSearchNotice(`'${initial.near}' 위치를 찾지 못했습니다. 다른 지역 이름으로 검색해 주세요.`);
       })
       .finally(() => setGeocoding(false));
   }, [initial]);
@@ -142,11 +142,11 @@ export function useSearchState({
   }, [sort, canSortDistance]);
 
   const pickNow = useCallback(() => {
-    if (!navigator.geolocation) { setSearchNotice('이 브라우저는 위치 기능을 지원하지 않습니다.'); return; }
+    if (!navigator.geolocation) { setSearchNotice('이 브라우저에서는 위치 기능을 쓸 수 없습니다. 검색으로 지역을 찾아 주세요.'); return; }
     setGeocoding(true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
-        setNear({ label: '내 위치', lat: position.coords.latitude, lng: position.coords.longitude });
+        setNear({ label: '현재 위치', lat: position.coords.latitude, lng: position.coords.longitude });
         setRadius(1000);
         setOpenOnly(hasHours);
         setSort('rating');
@@ -156,7 +156,7 @@ export function useSearchState({
         setGeocoding(false);
       },
       () => {
-        setSearchNotice('위치를 못 가져왔습니다. 주소창 왼쪽 자물쇠 아이콘 > 위치 > 허용으로 바꾼 뒤 다시 눌러주세요.');
+        setSearchNotice('위치를 가져오지 못했습니다. 주소창 왼쪽 자물쇠 아이콘 › 위치 › 허용으로 바꾼 뒤 다시 눌러 주세요.');
         setGeocoding(false);
       },
       { enableHighAccuracy: true, timeout: 10000 },

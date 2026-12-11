@@ -52,7 +52,7 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
           <p className="m-0 text-xs text-fg-subtle">평점 조회가 설정되지 않았습니다</p>
         ) : failed ? (
           <div className="flex items-center justify-between gap-2">
-            <p className="m-0 text-xs text-[var(--matpin-closing)]">평점을 못 받아왔습니다</p>
+            <p className="m-0 text-xs text-[var(--matpin-closing)]">평점을 불러오지 못했습니다</p>
             <button
               type="button"
               onClick={onRetry}

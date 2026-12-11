@@ -17,7 +17,7 @@ vi.mock('./components/RegionPicker', () => ({
 vi.mock('./components/ListToolbar', () => ({
   ListToolbar: (props: { query: string; onQueryChange: (value: string) => void; onSubmit: () => void }) => (
     <form onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }} role="search">
-      <label htmlFor="test-search">장소·가게·메뉴 검색</label>
+      <label htmlFor="test-search">지역, 가게, 메뉴 검색</label>
       <input id="test-search" type="search" value={props.query} onChange={(event) => props.onQueryChange(event.target.value)} />
     </form>
   ),
@@ -43,15 +43,15 @@ describe('App integration', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText('테스트 식당')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '데이터와 방문기록' }));
-    expect(screen.getByRole('dialog', { name: '데이터와 내 기록' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '데이터와 방문 기록' }));
+    expect(screen.getByRole('dialog', { name: '데이터와 방문 기록' })).toBeInTheDocument();
   });
 
   it('검색 결과 0건에서 검색어를 지워 회복한다', async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText('테스트 식당')).toBeInTheDocument();
-    await user.type(screen.getByRole('searchbox', { name: '장소·가게·메뉴 검색' }), '없는가게');
+    await user.type(screen.getByRole('searchbox', { name: '지역, 가게, 메뉴 검색' }), '없는가게');
     expect(await screen.findByText('찾는 맛집이 없습니다', {}, { timeout: 1500 })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '검색어 지우기' }));
     await waitFor(() => expect(screen.getByText('테스트 식당')).toBeInTheDocument());

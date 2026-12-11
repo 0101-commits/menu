@@ -124,7 +124,7 @@ export function ListToolbar({
             placeholder="강남역 · 가게 이름 · 김밥"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
-            aria-label="장소·가게·메뉴 검색"
+            aria-label="지역, 가게, 메뉴 검색"
             enterKeyHint="search"
           />
         </TextField.Root>
@@ -158,7 +158,7 @@ export function ListToolbar({
           <button
             type="button"
             onClick={onClearNear}
-            aria-label={`${nearLabel} 중심 해제`}
+            aria-label={`${nearLabel} 주변 해제`}
             className="shrink-0 inline-flex items-center gap-1 min-h-11 text-xs font-semibold text-primary-fg bg-primary-weak px-3.5 rounded-full hover:bg-primary-weak-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             {nearLabel}
@@ -215,7 +215,7 @@ export function ListToolbar({
         >
           {canSortDistance && <option value="distance">거리순</option>}
           <option value="rating">평점순</option>
-          <option value="reviews">리뷰 많은순</option>
+          <option value="reviews">리뷰 많은 순</option>
         </select>
       </div>
       )}
@@ -230,7 +230,7 @@ export function ListToolbar({
           className={`${chip(openOnly)} disabled:opacity-40 disabled:cursor-not-allowed`}
           aria-pressed={openOnly}
           disabled={!openOnlyAvailable}
-          title={openOnlyAvailable ? undefined : '영업시간 데이터가 아직 없습니다 (카카오 매칭 필요)'}
+          title={openOnlyAvailable ? undefined : '영업시간 정보가 아직 없습니다 (카카오 장소 연결 필요)'}
         >
           영업 중
         </button>
@@ -239,7 +239,7 @@ export function ListToolbar({
           onClick={() => onFollowChange(!follow)}
           className={chip(!follow)}
           aria-pressed={!follow}
-          title={follow ? '지도를 움직이면 목록도 바뀐다' : '목록이 지금 자리에 고정돼 있다'}
+          title={follow ? '지도를 움직이면 목록도 바뀝니다' : '지도를 움직여도 목록이 바뀌지 않습니다'}
         >
           {follow ? '지도 따라감' : '목록 고정'}
         </button>

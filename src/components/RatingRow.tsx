@@ -29,7 +29,7 @@ function cellsOf(place: Place | null, r: Ratings | undefined, showGoogle: boolea
       brand: 'naver',
       score: n?.score ?? null,
       // 칸이 넓지 않다. 블로그 수까지 넣으면 잘린다 — 그건 상세에서 본다.
-      sub: n ? `방문 ${formatCount(n.visitors)}` : '수집 전',
+      sub: n ? `방문 ${formatCount(n.visitors)}` : '확인 전',
     },
     {
       brand: 'kakao',
@@ -40,8 +40,8 @@ function cellsOf(place: Place | null, r: Ratings | undefined, showGoogle: boolea
           ? `별점 ${formatCount(k.count)}`
           : '별점 없음'
         : place && !place.kakaoId
-          ? '미매칭'
-          : '수집 전',
+          ? '미연결'
+          : '확인 전',
     },
   ];
 
@@ -54,8 +54,8 @@ function cellsOf(place: Place | null, r: Ratings | undefined, showGoogle: boolea
           ? `리뷰 ${formatCount(g.count)}`
           : '리뷰 없음'
         : place && !place.googlePlaceId
-          ? '미매칭'
-          : '수집 전',
+          ? '미연결'
+          : '확인 전',
     });
   }
 

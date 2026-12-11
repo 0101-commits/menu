@@ -127,9 +127,9 @@ export default function App() {
   const emptyHint = (() => {
     if (search.emptyReason === 'near') {
       const distance = search.radius >= 1000 ? `${search.radius / 1000}km` : `${search.radius}m`;
-      return `${search.near?.label ?? '선택한 위치'} ${distance} 안에 없습니다.`;
+      return `${search.near?.label ?? '선택한 위치'} 반경 ${distance} 안에 맛집이 없습니다.`;
     }
-    if (search.emptyReason === 'filters') return '적용한 필터가 모든 가게를 제외했습니다.';
+    if (search.emptyReason === 'filters') return '선택한 조건에 맞는 맛집이 없습니다.';
     if (search.emptyReason === 'map') return '현재 지도 범위에는 결과가 없습니다.';
     if (search.emptyReason === 'search') return '다른 이름이나 메뉴로 검색해 보세요.';
     return undefined;
@@ -138,10 +138,10 @@ export default function App() {
   const emptyActions: { label: string; onClick: () => void }[] = [];
   if (search.near && search.radius < 2000) emptyActions.push({ label: '반경 넓히기', onClick: search.widenRadius });
   if (search.activeFilters) emptyActions.push({ label: '필터 초기화', onClick: search.resetFilters });
-  if (!search.near && search.scope === 'map') emptyActions.push({ label: '전체에서 보기', onClick: () => search.setScope('all') });
+  if (!search.near && search.scope === 'map') emptyActions.push({ label: '전체 목록 보기', onClick: () => search.setScope('all') });
   if (search.textFilter.trim()) emptyActions.push({ label: '검색어 지우기', onClick: search.clearSearch });
   if (search.near) emptyActions.push({
-    label: '전체에서 보기',
+    label: '전체 목록 보기',
     onClick: () => { search.clearNear(); search.setScope('all'); },
   });
 
@@ -244,7 +244,7 @@ export default function App() {
                 type="button"
                 data-nodrag
                 onClick={() => setDataPanelOpen(true)}
-                aria-label="데이터와 방문기록"
+                aria-label="데이터와 방문 기록"
                 className="grid place-items-center w-11 h-11 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors"
               >
                 <Database className="w-4 h-4" />
@@ -348,7 +348,7 @@ export default function App() {
                   onClick={() => search.setScope('all')}
                   className="shrink-0 font-semibold text-primary-fg hover:underline min-h-11 px-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                 >
-                  전체에서 보기
+                  전체 목록 보기
                 </button>
               </p>
             )}
@@ -360,7 +360,7 @@ export default function App() {
               </div>
             ) : data.dataState === 'error' ? (
               <div className="flex-1 grid place-items-center p-6 text-center" role="alert">
-                <p className="text-sm text-fg-muted m-0">맛집 목록을 불러오지 못했습니다. 새로고침해 주세요.</p>
+                <p className="text-sm text-fg-muted m-0">맛집 목록을 불러오지 못했습니다. 페이지를 새로고침해 주세요.</p>
               </div>
             ) : (
               <PlaceList

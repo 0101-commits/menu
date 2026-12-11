@@ -243,7 +243,7 @@ export function PlaceSheet({
           {/* 네이버는 점수를 내려주면서도 자기 화면에는 안 띄우는 가게가 있다(업주 설정).
               값은 현재값이고 계속 갱신되지만, 네이버에서 찾아봐도 안 보이니 그렇다고 적어 둔다. */}
           {n?.scoreHidden && n.score != null && (
-            <p className="m-0 mt-2 text-xs text-fg-subtle">네이버 점수는 네이버 화면에 공개되지 않는 가게입니다</p>
+            <p className="m-0 mt-2 text-xs text-fg-subtle">이 가게는 네이버 화면에 평점이 공개되지 않습니다</p>
           )}
           {googleEnabled && ratings?.google && (
             /* 귀속 표시는 의무다(Places 정책). 자체 제작 'G' 배지는 로고도 텍스트도 아니라
@@ -262,7 +262,7 @@ export function PlaceSheet({
                     rel="noreferrer noopener"
                     className="underline hover:text-fg"
                   >
-                    Google 지도에서 보기
+                    구글 지도에서 보기
                   </a>
                 </>
               )}
@@ -350,7 +350,7 @@ export function PlaceSheet({
         </Section>
 
         {/* 방문 기록은 이 브라우저에만 남는다. 네이버 즐겨찾기는 읽기만 하기 때문이다. */}
-        <Section icon={<Check className="w-3.5 h-3.5" />} title="내 기록">
+        <Section icon={<Check className="w-3.5 h-3.5" />} title="방문 기록">
           <button
             type="button"
             onClick={() => onToggleVisit(place.placeId)}
@@ -362,7 +362,7 @@ export function PlaceSheet({
             }`}
           >
             <Check className="w-4 h-4" aria-hidden="true" />
-            {visit ? `가봤음 · ${visit.at.slice(0, 10)}` : '가봤어요'}
+            {visit ? `가본 곳 · ${visit.at.slice(0, 10)}` : '가본 곳으로 표시'}
           </button>
 
           {visit && (
@@ -373,7 +373,7 @@ export function PlaceSheet({
                 defaultValue={visit.note ?? ''}
                 onChange={(e) => { draft.current = { placeId: place.placeId, note: e.target.value }; }}
                 onBlur={(e) => { draft.current = null; onNote(place.placeId, e.target.value); }}
-                placeholder="다음에 뭘 시킬지, 누구와 갔는지"
+                placeholder="다음에 시킬 메뉴, 함께 간 사람"
                 rows={2}
                 className="mt-2 w-full text-sm rounded-lg p-2 bg-surface text-fg border border-line resize-y focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               />

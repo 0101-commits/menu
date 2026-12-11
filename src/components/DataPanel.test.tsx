@@ -16,7 +16,7 @@ const meta = {
 describe('DataPanel', () => {
   it('열렸을 때 데이터 상태와 방문기록 수를 읽을 수 있다', () => {
     render(<DataPanel open onClose={() => undefined} meta={meta} visitCount={3} onExport={() => undefined} onImport={() => ({ imported: 0, updated: 0, kept: 0, total: 0 })} />);
-    expect(screen.getByRole('dialog', { name: '데이터와 내 기록' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '데이터와 방문 기록' })).toBeInTheDocument();
     expect(screen.getByText('100곳')).toBeInTheDocument();
     expect(screen.getByText(/3개 기록/)).toBeInTheDocument();
   });

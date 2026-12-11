@@ -99,7 +99,7 @@ export function MapView({
   useEffect(() => { onStatusChange?.(base.status); }, [base.status, onStatusChange]);
 
   const moveToMe = useCallback(() => {
-    if (!navigator.geolocation) { setNotice('이 브라우저는 위치 기능을 지원하지 않습니다.'); return; }
+    if (!navigator.geolocation) { setNotice('이 브라우저에서는 위치 기능을 쓸 수 없습니다. 검색으로 지역을 찾아 주세요.'); return; }
     setLocating(true);
     setNotice(null);
     navigator.geolocation.getCurrentPosition(
@@ -115,7 +115,7 @@ export function MapView({
         map.setLevel(5);
       },
       () => {
-        setNotice('위치를 못 가져왔습니다. 주소창 왼쪽 자물쇠 아이콘 > 위치 > 허용으로 바꾼 뒤 다시 눌러주세요.');
+        setNotice('위치를 가져오지 못했습니다. 주소창 왼쪽 자물쇠 아이콘 › 위치 › 허용으로 바꾼 뒤 다시 눌러 주세요.');
         setLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000 },

@@ -189,7 +189,7 @@ it('소스 간 차이가 크면 경고한다', () => {
     { naver: { score: 4.8, visitors: 900, blogs: 0 }, kakao: { score: 3.2, count: 400, blogs: 0 } },
     means,
   );
-  assert.equal(split.caution, '소스마다 평가가 갈립니다');
+  assert.equal(split.caution, '지도마다 평점이 갈립니다');
 });
 
 it('표본 0 인 소스는 통합 점수에 끼지 않는다', () => {

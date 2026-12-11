@@ -131,7 +131,7 @@ export function CategoryBar({ available, selected, onChange, counts }: Props) {
         aria-expanded={expanded}
         className="shrink-0 flex items-center gap-0.5 min-h-11 px-2 text-xs font-medium text-fg-muted hover:text-fg rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
-        {expanded ? '접기' : '자세히'}
+        {expanded ? '접기' : '더 보기'}
         {expanded ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
       </button>
     </div>
