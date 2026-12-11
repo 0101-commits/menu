@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: '0 20 * * 0' # 매주 월요일 05:00 KST
   workflow_dispatch:
+    inputs:
+      quick:
+        description: '빠른 반영: 외부 ID 매칭과 평점 수집을 건너뛰고 즐겨찾기만 반영 (새 장소 평점은 다음 실행에서 채움)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -82,6 +87,7 @@ jobs:
 
       - name: 외부 장소 ID 매칭
         id: match
+        if: ${{ !inputs.quick }}
         env:
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
           GOOGLE_PLACES_KEY: ${{ secrets.GOOGLE_PLACES_KEY }}
@@ -95,6 +101,7 @@ jobs:
         id: ratings
         run: |
           node scripts/restore-ratings.mjs
+          if [ "${{ inputs.quick }}" = "true" ]; then echo '빠른 반영: 평점 수집 건너뜀'; exit 0; fi
           node scripts/ratings.mjs --force --shard=$(( ($(date +%V) % 4) + 1 ))/4
 
       - name: ratings.json 생성 + 게이트

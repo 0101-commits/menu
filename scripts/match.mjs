@@ -37,6 +37,9 @@ const DELAY = Number(A.delay ?? 120);
 // 넘치면 그 회차는 거기서 멈추고 다음 실행이 이어받는다(이미 붙은 건 건너뛰므로 낭비가 없다).
 const GOOGLE_CAP = Number(A['google-cap'] ?? 4500);
 let googleCalls = 0;
+let kakaoOff = ''; // 카카오가 연속으로 실패하면 이번 실행은 카카오를 더 부르지 않는다
+let kakaoErrRun = 0;
+const KAKAO_ERR_STOP = 10;
 let googleOff = ''; // GOOGLE_AUTH 사유. 한 번 막히면 이번 실행은 구글을 더 부르지 않는다
 
 const KAKAO_KEY = process.env.KAKAO_REST_KEY;
@@ -250,10 +253,18 @@ let done = 0;
 for (const p of targets) {
   const cur = (store[p.placeId] ??= { name: p.name });
 
-  if (SOURCE !== 'google' && (A.recheck || !matchedK(p, cur))) {
+  if (SOURCE !== 'google' && !kakaoOff && (A.recheck || !matchedK(p, cur))) {
     const docs = await withRetry(() => kakaoSearch(p), 'kakao');
-    if (docs.__error) { stat.kErr++; }
+    if (docs.__error) {
+      stat.kErr++;
+      // 한 곳에 재시도까지 최대 2분이 든다. 615곳이 모두 실패하면 동기화가 제한 시간(3시간)을 넘긴다(2026-12-11).
+      if (++kakaoErrRun >= KAKAO_ERR_STOP) {
+        kakaoOff = docs.__error;
+        console.log(`::warning title=카카오 매칭 중단::연속 ${KAKAO_ERR_STOP}건 실패. 마지막 오류: ${kakaoOff}`);
+      }
+    }
     else {
+      kakaoErrRun = 0;
       const hit = pickKakao(p, docs);
       if (!hit) debugCandidates('kakao', p, docs, (d) => [Number(d.y), Number(d.x)]);
       if (hit) {
