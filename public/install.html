@@ -179,7 +179,7 @@
     inApp ? '이 화면에서는 설치할 수 없습니다. ⋮ › 다른 브라우저로 열기를 누르세요.' : '');
 
   var standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  if (standalone) item('mode', 'ok', '지금 설치한 앱으로 열려 있습니다', '');
+  if (standalone) item('mode', 'ok', '설치한 앱으로 열려 있습니다', '');
 
   item('https', location.protocol === 'https:' ? 'ok' : 'bad', location.protocol === 'https:' ? '보안 연결(https)' : '보안 연결(https)이 아닙니다. https:// 주소로 다시 열어 주세요.', location.origin);
 
@@ -233,7 +233,7 @@
       item('manifest', missing.length ? 'bad' : 'ok',
         missing.length ? '매니페스트에 빠진 것: ' + missing.join(', ') : '매니페스트 정상',
         '아이콘 ' + icons.map(function (i) { return i.src + '(' + i.sizes + ')'; }).join(', ') +
-        (missing.length && missing.join().indexOf('PNG') >= 0 ? ' — 예전 판이 남아 있습니다. 아래 「저장된 앱 파일 비우고 다시 받기」를 누르세요.' : ''));
+        (missing.length && missing.join().indexOf('PNG') >= 0 ? ' — 예전 버전이 남아 있습니다. 아래 「저장된 앱 파일 비우고 다시 받기」를 누르세요.' : ''));
       return Promise.all(icons.filter(function (i) { return /png/.test(i.type || i.src); }).map(function (i) {
         return loadImage(new URL(i.src, url).href).then(function (r) {
           var want = parseInt(i.sizes, 10);

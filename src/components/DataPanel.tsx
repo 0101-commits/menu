@@ -38,7 +38,7 @@ function InstallSection() {
       <h3 id="install-title" className="m-0 flex items-center gap-1.5 text-sm font-bold">
         <Smartphone className="w-4 h-4" aria-hidden="true" />앱으로 설치
       </h3>
-      {state === 'standalone' && <p className="m-0 mt-1 text-xs text-fg-muted">지금 설치한 앱으로 열려 있습니다.</p>}
+      {state === 'standalone' && <p className="m-0 mt-1 text-xs text-fg-muted">설치한 앱으로 열려 있습니다.</p>}
       {state === 'installed' && <p className="m-0 mt-1 text-xs text-fg-muted" role="status">설치했습니다. 홈 화면의 맛핀 아이콘으로 여세요.</p>}
       {state === 'ready' && (
         <>
@@ -151,7 +151,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
             ref={closeRef}
             type="button"
             onClick={onClose}
-            aria-label="데이터 패널 닫기"
+            aria-label="데이터와 방문 기록 닫기"
             className="grid place-items-center w-11 h-11 -my-2 -mr-2 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <X className="w-5 h-5" />

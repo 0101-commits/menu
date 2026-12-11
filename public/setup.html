@@ -129,14 +129,14 @@
 
   <section class="status is-wait" id="status" aria-live="polite">
     <div class="status-head"><span class="dot" aria-hidden="true"></span><span id="statusText">확인하는 중…</span></div>
-    <p id="statusDetail">이 주소로 지도 SDK 를 실제로 불러 봅니다.</p>
+    <p id="statusDetail">이 주소로 지도 SDK를 실제로 불러 봅니다.</p>
     <p class="origin" id="originText"></p>
     <p id="autoNote" hidden>등록이 반영되는지 15초마다 자동으로 다시 확인합니다.</p>
   </section>
 
   <div class="row" style="margin: -16px 0 28px;">
     <button class="btn btn-primary" id="recheck" type="button">다시 확인</button>
-    <a class="btn" id="openApp" href="./">맛핀 열어 보기</a>
+    <a class="btn" id="openApp" href="./">맛핀 열기</a>
   </div>
 
   <ol class="steps" id="steps">
@@ -145,7 +145,7 @@
       <p class="step-body">
         앱이 여러 개면 <strong>JavaScript 키가 아래 값인 앱</strong>이어야 합니다.
         다른 앱에 등록하면 아무리 넣어도 지도가 안 뜹니다. 목록에서 앱을 연 뒤
-        <span class="path">앱 설정 › 앱 키</span> 에서 대조하세요.
+        <span class="path">앱 설정 › 앱 키</span>에서 대조하세요.
       </p>
       <div class="copy">
         <code id="jsKey">489abbeb60a4ef5ff58d960dcaeecb4e</code>
@@ -155,8 +155,8 @@
     </li>
 
     <li>
-      <p class="step-title">왼쪽 메뉴에서 <span class="path">앱 설정 › 플랫폼</span> → Web 의 <span class="path">사이트 도메인 등록</span></p>
-      <p class="step-body">아래 두 줄을 등록합니다. 위는 배포 주소, 아래는 개발용입니다. 끝의 <span class="path">/</span> 는 빼고 주소만 넣습니다.</p>
+      <p class="step-title">왼쪽 메뉴에서 <span class="path">앱 설정 › 플랫폼</span> → Web의 <span class="path">사이트 도메인 등록</span></p>
+      <p class="step-body">아래 두 줄을 등록합니다. 위는 배포 주소, 아래는 개발용입니다. 끝의 <span class="path">/</span>는 빼고 주소만 넣습니다.</p>
 
       <div class="copy">
         <code id="domDeploy">https://matpin.pages.dev</code>
@@ -190,11 +190,11 @@
     <summary>등록했는데도 빨간불이면 — 흔히 틀리는 곳</summary>
     <ol>
       <li><strong>다른 앱에 등록했다.</strong> 가장 흔합니다. 1단계의 JavaScript 키와 같은 앱인지 대조하세요.</li>
-      <li><strong>Web 이 아닌 곳에 넣었다.</strong> 플랫폼 화면에는 Android · iOS · Web 이 따로 있습니다. Web 의 “사이트 도메인”이어야 합니다.</li>
+      <li><strong>Web이 아닌 곳에 넣었다.</strong> 플랫폼 화면에는 Android, iOS, Web이 따로 있습니다. Web의 “사이트 도메인”이어야 합니다.</li>
       <li><strong>저장을 안 눌렀다.</strong> 입력만 하고 나가면 반영되지 않습니다. 목록에 실제로 줄이 보여야 합니다.</li>
-      <li><strong>경로까지 넣었다.</strong> <span class="path">https://matpin.pages.dev/</span> 가 아니라
-          <span class="path">https://matpin.pages.dev</span> 입니다. 끝에 <span class="path">/</span> 도 빼세요.</li>
-      <li><strong>http 와 https 를 헷갈렸다.</strong> 배포 주소는 <strong>https</strong>, 로컬은 <strong>http</strong> 입니다.</li>
+      <li><strong>경로까지 넣었다.</strong> <span class="path">https://matpin.pages.dev/</span>가 아니라
+          <span class="path">https://matpin.pages.dev</span>입니다. 끝에 <span class="path">/</span>도 빼세요.</li>
+      <li><strong>http와 https를 헷갈렸다.</strong> 배포 주소는 <strong>https</strong>, 로컬은 <strong>http</strong>입니다.</li>
       <li><strong>반영이 덜 됐다.</strong> 1~2분 걸릴 수 있습니다. 이 페이지가 자동으로 다시 확인합니다.</li>
     </ol>
   </details>
@@ -202,11 +202,11 @@
   <details>
     <summary>지도 말고 나머지 — 카카오 평점까지 채우려면</summary>
     <p>
-      지금은 카드의 카카오 칸이 “미연결”으로 보입니다. 가게마다 카카오 장소 ID 를 붙여야 카카오 평점·영업시간·메뉴·가격이 들어옵니다.
+      지금은 카드의 카카오 칸이 “미연결”로 보입니다. 가게마다 카카오 장소 ID를 붙여야 카카오 평점, 영업시간, 메뉴, 가격이 들어옵니다.
       이건 브라우저가 아니라 내 컴퓨터에서 한 번 돌리는 작업입니다. 무료이고 카드 등록도 필요 없습니다.
     </p>
     <ol>
-      <li>같은 앱의 <span class="path">앱 설정 › 앱 키</span> 에서 <strong>REST API 키</strong>를 복사합니다. (지도용 JS 키와 다른 값입니다)</li>
+      <li>같은 앱의 <span class="path">앱 설정 › 앱 키</span>에서 <strong>REST API 키</strong>를 복사합니다. (지도용 JS 키와 다른 값입니다)</li>
       <li>프로젝트 폴더의 <span class="path">.env</span> 에 아래 줄을 넣고 값을 채웁니다.</li>
     </ol>
     <div class="copy">
@@ -250,7 +250,7 @@
   // window.kakao 가 끝내 정의되지 않는다. 그게 유일하게 믿을 수 있는 신호다.
   function check() {
     recheckBtn.disabled = true;
-    setState('wait', '확인하는 중…', '이 주소로 지도 SDK 를 실제로 불러 봅니다.');
+    setState('wait', '확인하는 중…', '이 주소로 지도 SDK를 실제로 불러 봅니다.');
 
     // 이전 시도의 흔적을 지워 매번 새로 판단하게 한다.
     try { delete window.kakao; } catch (e) { window.kakao = undefined; }
@@ -300,7 +300,7 @@
     setTimeout(function tick() {
       if (statusEl.classList.contains('is-ok')) { autoNote.hidden = true; return; }
       if (tries >= MAX_TRIES) {
-        autoNote.textContent = '자동 확인을 멈췄습니다. 등록을 마친 뒤 "다시 확인" 을 눌러 주세요.';
+        autoNote.textContent = '자동 확인을 멈췄습니다. 등록을 마친 뒤 "다시 확인"을 눌러 주세요.';
         return;
       }
       if (document.hidden) { setTimeout(tick, 3000); return; }
