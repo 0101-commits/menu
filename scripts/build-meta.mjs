@@ -25,6 +25,9 @@ const meta = {
     total: places.length,
     withKakaoId: places.filter((place) => Boolean(place.kakaoId)).length,
     withGoogleId: places.filter((place) => Boolean(place.googlePlaceId)).length,
+    // 네이버가 폐업·정보 변경으로 표시한 곳. 0이면 필드를 싣지 않는다.
+    ...(places.some((place) => place.closed) ? { closed: places.filter((place) => place.closed).length } : {}),
+    ...(places.some((place) => place.infoChanged) ? { infoChanged: places.filter((place) => place.infoChanged).length } : {}),
   },
   ratings: {
     total: values.length,

@@ -16,7 +16,7 @@ function useHarness() {
     initial: {}, places: [first], desktop: false, setSnap,
     detailPlace, setDetailPlace, setSelectedPlace,
     near: null, radius: 500, categories: [], textFilter: '', sort: 'rating',
-    openOnly: false, minScore: null, scope: 'map', discover: false,
+    openOnly: false, minScore: null, unvisitedOnly: false, againOnly: false, situations: [], scope: 'map', discover: false,
     mapCenter: null, mapLevel: null, follow: true,
     region: { sido: '', sigungu: '', dong: '' },
   });

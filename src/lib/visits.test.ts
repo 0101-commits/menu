@@ -19,6 +19,22 @@ describe('visit file', () => {
     expect(() => validateVisits({ a: { at: oldVisit.at, note: 3 } })).toThrow('메모 형식');
   });
 
+  it('버전 1 파일(평가 없음)을 그대로 가져온다 — 회귀', () => {
+    const v1 = JSON.stringify({ kind: 'matpin-visits', version: 1, exportedAt: '2026-09-21T00:00:00.000Z', visits: { a: oldVisit } });
+    expect(parseVisitsJson(v1)).toEqual({ a: oldVisit });
+  });
+
+  it('버전 2 파일을 내보내고 평가까지 다시 읽는다', () => {
+    const visits: Visits = { a: { ...oldVisit, verdict: 'again' }, b: { ...newVisit, verdict: 'meh' } };
+    const text = serializeVisits(visits, new Date('2026-09-21T00:00:00Z'));
+    expect(JSON.parse(text).version).toBe(2);
+    expect(parseVisitsJson(text)).toEqual(visits);
+  });
+
+  it('알 수 없는 평가 값을 거부한다', () => {
+    expect(() => validateVisits({ a: { at: oldVisit.at, verdict: 'great' } })).toThrow('평가 형식');
+  });
+
   it('지원하지 않는 버전을 거부한다', () => {
     expect(() => parseVisitsJson(JSON.stringify({ kind: 'matpin-visits', version: 99, visits: {} })))
       .toThrow('지원하지 않는');
@@ -35,6 +51,11 @@ describe('mergeVisits', () => {
       b: newVisit,
     });
     expect(result.summary).toEqual({ imported: 1, updated: 1, kept: 0, total: 2 });
+  });
+
+  it('새 기록에 평가가 없어도 기존 평가를 지우지 않는다', () => {
+    const result = mergeVisits({ a: { ...oldVisit, verdict: 'again' } }, { a: newVisit });
+    expect(result.visits.a.verdict).toBe('again');
   });
 
   it('오래된 가져오기는 현재 기록을 덮지 않는다', () => {

@@ -145,6 +145,16 @@ export function splitBreak(s: string): { span: string; breaks: string | null } {
   return m ? { span: m[1], breaks: m[2] } : { span: s, breaks: null };
 }
 
+/**
+ * 그날 영업이 22시 이후까지 이어지는가(자정을 넘기는 영업·24시간 영업 포함).
+ * "11:00 ~ 22:00" 처럼 22시에 닫는 곳도 늦게까지로 본다. 휴무·읽을 수 없는 칸은 false.
+ */
+export function closesLate(day: string | undefined): boolean {
+  if (!day?.trim()) return false;
+  const range = parseRange(day);
+  return range != null && (range.overnight || range.end >= 22 * 60);
+}
+
 /** 목록 필터용. "영업 중" 칩이 켜졌을 때 남길 것인지. */
 export function isOpenNow(hours: string[] | undefined, now = new Date(), hoursDay?: number): boolean {
   const s = openStatus(hours, now, hoursDay).state;

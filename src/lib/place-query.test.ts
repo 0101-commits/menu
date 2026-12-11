@@ -126,3 +126,28 @@ describe('capabilities and empty diagnosis', () => {
     expect(diagnoseEmpty(input)).toBe(reason);
   });
 });
+
+describe('폐업 표시와 또 갈래', () => {
+  const list = [
+    place({ id: 1, placeId: '1', closed: true }),
+    place({ id: 2, placeId: '2' }),
+    place({ id: 3, placeId: '3', closed: true }),
+    place({ id: 4, placeId: '4' }),
+  ];
+
+  it('모든 정렬에서 폐업 표시된 곳을 맨 뒤로 보낸다', () => {
+    const origin = { lat: 37.5, lng: 127 };
+    for (const sort of ['distance', 'rating', 'reviews'] as const) {
+      const ids = sortPlaces(list, { sort, origin, ratings: {}, means }).map((p) => p.placeId);
+      expect(ids.slice(0, 2).sort()).toEqual(['2', '4']);
+      expect(ids.slice(2).sort()).toEqual(['1', '3']);
+    }
+    // 정렬 기준이 없을 때도(거리순인데 중심점 없음) 같다.
+    expect(sortPlaces(list, { sort: 'distance', origin: null, ratings: {}, means }).map((p) => p.placeId)).toEqual(['2', '4', '1', '3']);
+  });
+
+  it('또 갈래 필터는 평가가 again 인 곳만 남긴다', () => {
+    const ids = filterPlaces(list, filters({ againOnly: true, againIds: new Set(['2', '3']) })).map((p) => p.placeId);
+    expect(ids).toEqual(['2', '3']);
+  });
+});

@@ -7,12 +7,14 @@
 // 제목 영역만 버튼이고 링크·상세는 형제로 둔다.
 
 import { ChevronRight, Check } from 'lucide-react';
+import { Badge } from '@seed-design/react';
 import type { Place, Ratings } from '../types';
 import { RatingRow } from './RatingRow';
 import { colorOf } from '../lib/categories';
 import { formatDistance } from '../lib/geo';
 import { formatPrice, rankLabel, scoreLabel, summarize, type SourceMeans } from '../lib/rating';
 import { openStatus } from '../lib/hours';
+import { VERDICT_LABEL, type Verdict } from '../lib/visits';
 
 interface Props {
   place: Place;
@@ -27,6 +29,8 @@ interface Props {
   showGoogle: boolean;
   ratingsLoading: boolean;
   visited: boolean;
+  /** 가 본 뒤의 평가. 있으면 체크 아이콘 대신 배지로 보인다. */
+  verdict?: Verdict;
   /** 지도 마커에 붙은 번호(상위 20곳). 없으면 색 점만 보인다. */
   rank?: number;
 }
@@ -41,7 +45,7 @@ const STATE_CLASS: Record<string, string> = {
 };
 
 export function PlaceCard({
-  place, ratings, distanceKm, selected, onSelect, onDetail, means, showGoogle, ratingsLoading, visited,
+  place, ratings, distanceKm, selected, onSelect, onDetail, means, showGoogle, ratingsLoading, visited, verdict,
   rank: mapNumber,
 }: Props) {
   const status = openStatus(ratings?.hours, undefined, ratings?.hoursDay);
@@ -87,7 +91,11 @@ export function PlaceCard({
               />
             )}
             <span className="font-bold text-fg text-base truncate">{place.name}</span>
-            {visited && (
+            {verdict ? (
+              <Badge variant="outline" tone={verdict === 'again' ? 'positive' : 'neutral'} className="shrink-0">
+                {VERDICT_LABEL[verdict]}
+              </Badge>
+            ) : visited && (
               <Check className="w-3.5 h-3.5 shrink-0 text-[var(--matpin-open)]" aria-label="가본 곳" />
             )}
           </span>
@@ -103,6 +111,12 @@ export function PlaceCard({
               >
                 {sum.combined.toFixed(1)}
               </span>
+            )}
+            {/* 폐업 표시가 정보 변경 표시를 가린다. 둘 다 있으면 문 닫은 쪽이 더 중요하다. */}
+            {(place.closed || place.infoChanged) && (
+              <Badge variant="outline" tone={place.closed ? 'critical' : 'warning'} className="shrink-0">
+                {place.closed ? '폐업' : '정보 변경'}
+              </Badge>
             )}
             <span className="text-xs bg-surface-fill text-fg-muted px-2 py-0.5 rounded-full font-medium">
               {place.category}

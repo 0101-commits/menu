@@ -10,6 +10,7 @@ import { PlaceCard } from './PlaceCard';
 import { haversine } from '../lib/geo';
 import { listSignature } from '../lib/data';
 import type { SourceMeans } from '../lib/rating';
+import type { Verdict } from '../lib/visits';
 
 const PAGE = 40;
 
@@ -38,6 +39,8 @@ interface Props {
   emptyActions?: { label: string; onClick: () => void }[];
   /** 가본 곳 placeId 모음 */
   visited: Set<string>;
+  /** placeId → 평가. 평가한 곳만 들어 있다. */
+  verdicts?: ReadonlyMap<string, Verdict>;
   /** 고른 가게로 목록을 스크롤할지(데스크톱). 모바일은 pinned 가 대신한다. */
   autoScroll?: boolean;
   /**
@@ -57,7 +60,7 @@ interface Props {
 
 export function PlaceList({
   places, ratings, means, showGoogle, ratingsLoading,
-  selectedPlaceId, pinned = null, onUnpin, onSelect, onDetail, origin, emptyHint, emptyActions = [], visited,
+  selectedPlaceId, pinned = null, onUnpin, onSelect, onDetail, origin, emptyHint, emptyActions = [], visited, verdicts,
   autoScroll = false, onRendered, resetKey = '',
 }: Props) {
   const [limit, setLimit] = useState(PAGE);
@@ -144,6 +147,7 @@ export function PlaceList({
           showGoogle={showGoogle}
           ratingsLoading={ratingsLoading}
           visited={visited.has(pinned.placeId)}
+          verdict={verdicts?.get(pinned.placeId)}
         />
       </ul>
     </div>
@@ -197,6 +201,7 @@ export function PlaceList({
           showGoogle={showGoogle}
           ratingsLoading={ratingsLoading}
           visited={visited.has(place.placeId)}
+          verdict={verdicts?.get(place.placeId)}
         />
       ))}
       {limit < places.length && (

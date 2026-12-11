@@ -2,7 +2,7 @@
 // 데이터·검색·지도·URL·발견·레이아웃의 상태 수명은 src/hooks에 있고,
 // 여기서는 지도/목록/상세가 같은 상태를 보도록 연결한다.
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Database, Download, Loader2, MapPin, Moon, Shuffle, Sun, ChevronUp } from 'lucide-react';
 import { MapView } from './components/MapView';
 import { PlaceList } from './components/PlaceList';
@@ -12,6 +12,9 @@ import { ListToolbar } from './components/ListToolbar';
 import { RegionPicker, regionLabelOf } from './components/RegionPicker';
 import { ListPanel } from './components/ListPanel';
 import { DataPanel } from './components/DataPanel';
+import { TodayPickSheet } from './components/TodayPickSheet';
+import type { MapFocus } from './components/MapView';
+import { pickToday, type TodayPick } from './lib/today-pick';
 import { GOOGLE_ENABLED } from './lib/worker';
 import { readUrl } from './lib/url-state';
 import type { Place } from './types';
@@ -30,8 +33,15 @@ export default function App() {
   const initial = useRef(readUrl()).current;
   const layout = useLayoutState();
   const installState = useInstallState();
-  const { visits, toggle: toggleVisit, setNote, exportJson, importJson } = useVisits();
+  const { visits, toggle: toggleVisit, setNote, setVerdict, exportJson, importJson } = useVisits();
   const visitedIds = useMemo(() => new Set(Object.keys(visits)), [visits]);
+  const verdicts = useMemo(() => new Map(
+    Object.entries(visits).flatMap(([id, visit]) => visit.verdict ? [[id, visit.verdict] as const] : []),
+  ), [visits]);
+  const againIds = useMemo(
+    () => new Set([...verdicts].filter(([, verdict]) => verdict === 'again').map(([id]) => id)),
+    [verdicts],
+  );
   const [dataPanelOpen, setDataPanelOpen] = useState(false);
 
   const data = useAppData();
@@ -52,6 +62,7 @@ export default function App() {
     mapCenter: map.mapCenter,
     selectedPlace: map.selectedPlace,
     visitedIds,
+    againIds,
   });
   const discovery = useDiscovery({
     initial: Boolean(initial.discover),
@@ -75,6 +86,9 @@ export default function App() {
     sort: search.sort,
     openOnly: search.openOnly,
     minScore: search.minScore,
+    unvisitedOnly: search.unvisitedOnly,
+    againOnly: search.againOnly,
+    situations: search.situations,
     scope: search.scope,
     discover: discovery.discover,
     mapCenter: map.mapCenter,
@@ -121,10 +135,32 @@ export default function App() {
   const requestDetails = data.requestDetails;
   useEffect(() => { if (map.detailPlace) requestDetails(); }, [requestDetails, map.detailPlace]);
 
-  const pickRandom = () => {
-    if (!search.filtered.length) return;
-    map.handleDetail(search.filtered[Math.floor(Math.random() * search.filtered.length)]);
+  // 「오늘 뭐 먹지」. 현재 목록에서 규칙(src/lib/today-pick.ts)대로 3곳을 뽑는다.
+  const [pickOpen, setPickOpen] = useState(false);
+  const [picks, setPicks] = useState<TodayPick[]>([]);
+  const [fitFocus, setFitFocus] = useState<MapFocus | null>(null);
+  // 사용자의 위치를 아는 경우는 「지금 갈 만한 곳」으로 현재 위치를 잡았을 때뿐이다.
+  const userLocation = search.near?.label === '현재 위치' ? search.near : null;
+  const drawPicks = useCallback(() => {
+    setPicks(pickToday({
+      places: search.filtered, ratings: data.ratings, means: data.means, visits,
+      userLocation, situations: search.situations,
+    }));
+  }, [search.filtered, data.ratings, data.means, visits, userLocation, search.situations]);
+  const openPick = () => { drawPicks(); setPickOpen(true); };
+  const showPicksOnMap = () => {
+    if (!picks.length) return;
+    const points = picks.map(({ place }) => ({ lat: place.lat, lng: place.lng }));
+    setFitFocus({
+      lat: points.reduce((sum, p) => sum + p.lat, 0) / points.length,
+      lng: points.reduce((sum, p) => sum + p.lng, 0) / points.length,
+      radius: 0, key: Date.now(), fit: points,
+    });
+    setPickOpen(false);
+    if (!layout.desktop) layout.setSnap('peek');
   };
+  // 위치 검색이 바뀌면 그쪽 범위가 지도를 이끈다.
+  useEffect(() => { setFitFocus(null); }, [search.focus]);
 
   const emptyHint = (() => {
     if (search.emptyReason === 'near') {
@@ -149,7 +185,7 @@ export default function App() {
 
   const resetKey = [
     search.sort, search.textFilter, search.categories.join('|'), search.openOnly, search.minScore,
-    search.unvisitedOnly, search.region.sido, search.region.sigungu, search.region.dong,
+    search.unvisitedOnly, search.againOnly, search.situations.join('|'), search.region.sido, search.region.sigungu, search.region.dong,
     search.near?.label ?? '', search.radius, search.scope, discovery.discover,
   ].join(',');
 
@@ -169,7 +205,7 @@ export default function App() {
             onSelect={map.handleSelect}
             onDetail={map.handleDetail}
             onBoundsChange={map.handleViewChange}
-            focus={search.focus}
+            focus={fitFocus ?? search.focus}
             discovered={discovery.discovered}
             discoveredRatings={discovery.discoveredRatings}
             onDiscoveredOpen={discovery.onDiscoveredOpen}
@@ -236,11 +272,14 @@ export default function App() {
               <button
                 type="button"
                 data-nodrag
-                onClick={pickRandom}
-                aria-label="아무 곳이나 고르기"
-                className="grid place-items-center w-11 h-11 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors"
+                onClick={openPick}
+                aria-label="오늘 뭐 먹지"
+                className={`grid place-items-center h-11 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors ${
+                  layout.desktop ? 'gap-1 px-2.5 grid-flow-col text-xs font-semibold' : 'w-11'
+                }`}
               >
-                <Shuffle className="w-4 h-4" />
+                <Shuffle className="w-4 h-4" aria-hidden="true" />
+                {layout.desktop && '오늘 뭐 먹지'}
               </button>
               <button
                 type="button"
@@ -278,6 +317,7 @@ export default function App() {
             visit={visits[map.detailPlace.placeId]}
             onToggleVisit={toggleVisit}
             onNote={setNote}
+            onVerdict={setVerdict}
             nav={detailNav}
           />
         ) : (
@@ -304,6 +344,10 @@ export default function App() {
               onDiscoverChange={discovery.setDiscover}
               unvisitedOnly={search.unvisitedOnly}
               onUnvisitedOnlyChange={search.setUnvisitedOnly}
+              situationChips={search.situationChips}
+              onSituationToggle={search.toggleSituation}
+              againOnly={search.againOnly}
+              onAgainOnlyChange={search.setAgainOnly}
               follow={map.follow}
               onFollowChange={map.setFollow}
               onPickNow={search.pickNow}
@@ -384,6 +428,7 @@ export default function App() {
                 onDetail={map.handleDetail}
                 origin={search.distanceOrigin}
                 visited={visitedIds}
+                verdicts={verdicts}
                 emptyHint={emptyHint}
                 emptyActions={emptyActions}
               />
@@ -413,6 +458,7 @@ export default function App() {
             visit={visits[map.detailPlace.placeId]}
             onToggleVisit={toggleVisit}
             onNote={setNote}
+            onVerdict={setVerdict}
             nav={detailNav}
           />
         </aside>
@@ -428,6 +474,17 @@ export default function App() {
           <ChevronUp className="w-4 h-4" aria-hidden="true" />
         </button>
       )}
+
+      <TodayPickSheet
+        open={pickOpen}
+        onOpenChange={setPickOpen}
+        picks={picks}
+        ratings={data.ratings}
+        means={data.means}
+        onReroll={drawPicks}
+        onShowMap={showPicksOnMap}
+        onOpenPlace={(place) => { setPickOpen(false); map.handleDetail(place); }}
+      />
 
       <DataPanel
         open={dataPanelOpen}

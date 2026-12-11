@@ -198,7 +198,15 @@ export function usePlaceLayers(options: Options) {
     options.runtime.circleRef.current?.setMap(null);
     options.runtime.circleRef.current = null;
     const center = new kakao.maps.LatLng(options.focus.lat, options.focus.lng);
-    if (options.focus.radius > 0) {
+    if (options.focus.fit?.length === 1) {
+      map.setCenter(center);
+      map.setLevel(4);
+    } else if (options.focus.fit?.length) {
+      const bounds = new kakao.maps.LatLngBounds();
+      for (const point of options.focus.fit) bounds.extend(new kakao.maps.LatLng(point.lat, point.lng));
+      // 모바일은 아래쪽을 시트가 덮는다. 그만큼 아래 여백을 더 둔다.
+      map.setBounds(bounds, 60, 40, options.bottomInset + 40, 40);
+    } else if (options.focus.radius > 0) {
       const circle = new kakao.maps.Circle({
         center,
         radius: options.focus.radius,
@@ -217,6 +225,8 @@ export function usePlaceLayers(options: Options) {
     } else {
       map.setCenter(center);
     }
+    // bottomInset 은 맞출 때 한 번 읽을 뿐이다. 시트 높이가 바뀔 때마다 다시 맞추지 않는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options.focus, options.runtime]);
 
   useEffect(() => () => {

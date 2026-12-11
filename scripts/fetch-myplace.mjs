@@ -19,6 +19,12 @@ if (!cookie) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// creationTime 은 epoch ms(숫자)로 온다(docs/myplace-api.md). 문자열이어도 읽히면 ISO 로 맞추고, 아니면 버린다.
+function toIso(value) {
+  const time = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Date.parse(value) : NaN;
+  return Number.isFinite(time) && time > 0 ? new Date(time).toISOString() : undefined;
+}
+
 async function api(pathname) {
   for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
     const res = await fetch(`${BASE}${pathname}`, {
@@ -86,7 +92,13 @@ for (const f of targets) {
     console.warn(`  ${f.name}: 선언 ${f.bookmarkCount}건, 수신 ${list.length}건 — 불일치`);
   }
   for (const b of list) {
-    places.push({ sid: b.sid, name: b.name, px: b.px, py: b.py, addr: b.address, mcidRaw: b.mcidName, type: b.type, folder: f.name });
+    places.push({
+      sid: b.sid, name: b.name, px: b.px, py: b.py, addr: b.address, mcidRaw: b.mcidName, type: b.type, folder: f.name,
+      // 폐업·정보 변경·저장 시각. 값이 없으면 키를 싣지 않는다(JSON 에서 undefined 는 빠진다).
+      available: typeof b.available === 'boolean' ? b.available : undefined,
+      mismatch: b.bookmarkMismatchInfo ? b.bookmarkMismatchInfo.isMatched === false : undefined,
+      creationTime: toIso(b.creationTime),
+    });
   }
   console.log(`  ${f.name} ${list.length}건`);
   await sleep(DELAY_MS);
@@ -110,7 +122,12 @@ fs.writeFileSync(out, JSON.stringify({
   nonPlace: places.filter((p) => p.type !== 'place').length,
   nullSid: places.filter((p) => !p.sid).length,
   uniqueSid: new Set(places.map((p) => p.sid)).size,
+  unavailable,
+  mismatched,
   places,
 }, null, 0));
 
-console.log(`\n${out} — ${places.length}건`);
+const unavailable = places.filter((p) => p.available === false).length;
+const mismatched = places.filter((p) => p.mismatch === true).length;
+console.log(`\navailable=false ${unavailable}건 · 정보 불일치 ${mismatched}건 · 저장 시각 ${places.filter((p) => p.creationTime).length}건`);
+console.log(`${out} — ${places.length}건`);

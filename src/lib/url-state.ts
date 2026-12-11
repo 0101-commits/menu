@@ -29,6 +29,12 @@ export interface AppState {
   open?: boolean;
   /** 최소 평점 */
   min?: number;
+  /** 상황 칩(solo,talk,…). 모두 만족해야 한다. */
+  sit?: string[];
+  /** 안 가 본 곳만 */
+  unvisited?: boolean;
+  /** 「또 갈래」로 평가한 곳만 */
+  again?: boolean;
   /** 선택한 가게의 네이버 placeId */
   place?: string;
   /** 전체에서 검색(지도 범위 무시) */
@@ -77,6 +83,9 @@ export function readUrl(search: string = window.location.search): AppState {
     sort: sort && (SORTS as string[]).includes(sort) ? (sort as SortKey) : undefined,
     open: p.get('open') === '1' || undefined,
     min: num('min'),
+    sit: p.get('sit')?.split(',').filter(Boolean),
+    unvisited: p.get('unvisited') === '1' || undefined,
+    again: p.get('again') === '1' || undefined,
     place: p.get('place') || undefined,
     all: p.get('all') === '1' || undefined,
     discover: p.get('discover') === '1' || undefined,
@@ -97,6 +106,9 @@ export function toSearch(s: AppState): string {
   if (s.sort && s.sort !== 'distance') p.set('sort', s.sort);
   if (s.open) p.set('open', '1');
   if (s.min) p.set('min', String(s.min));
+  if (s.sit?.length) p.set('sit', s.sit.join(','));
+  if (s.unvisited) p.set('unvisited', '1');
+  if (s.again) p.set('again', '1');
   if (s.place) p.set('place', s.place);
   if (s.all) p.set('all', '1');
   if (s.discover) p.set('discover', '1');

@@ -56,4 +56,12 @@ describe('App integration', () => {
     await user.click(screen.getByRole('button', { name: '검색어 지우기' }));
     await waitFor(() => expect(screen.getByText('테스트 식당')).toBeInTheDocument());
   });
+
+  it('오늘 뭐 먹지를 열면 영업 중인 곳이 없을 때 안내한다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByText('테스트 식당')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '오늘 뭐 먹지' }));
+    expect(await screen.findByText('지금 영업 중인 곳이 없어요. 필터를 넓혀 보세요.')).toBeInTheDocument();
+  });
 });

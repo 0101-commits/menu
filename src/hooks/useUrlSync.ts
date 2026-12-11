@@ -21,6 +21,9 @@ interface Options {
   sort: SortKey;
   openOnly: boolean;
   minScore: number | null;
+  unvisitedOnly: boolean;
+  againOnly: boolean;
+  situations: string[];
   scope: 'map' | 'all';
   discover: boolean;
   mapCenter: { lat: number; lng: number } | null;
@@ -31,7 +34,7 @@ interface Options {
 
 export function useUrlSync({
   initial, places, desktop, setSnap, detailPlace, setDetailPlace, setSelectedPlace,
-  near, radius, categories, textFilter, sort, openOnly, minScore, scope, discover,
+  near, radius, categories, textFilter, sort, openOnly, minScore, unvisitedOnly, againOnly, situations, scope, discover,
   mapCenter, mapLevel, follow, region,
 }: Options) {
   const lastPlaceRef = useRef<string | undefined>(initial.place);
@@ -54,6 +57,9 @@ export function useUrlSync({
       sort,
       open: openOnly,
       min: minScore ?? undefined,
+      unvisited: unvisitedOnly || undefined,
+      again: againOnly || undefined,
+      sit: situations.length ? situations : undefined,
       place,
       all: scope === 'all' || undefined,
       discover: discover || undefined,
@@ -63,7 +69,7 @@ export function useUrlSync({
     }, opened ? 'push' : 'replace');
     // region은 아직 URL 스키마에 없지만 변경 시 현재 URL을 다시 정규화한다.
     void region;
-  }, [near, radius, categories, textFilter, sort, openOnly, minScore, detailPlace,
+  }, [near, radius, categories, textFilter, sort, openOnly, minScore, unvisitedOnly, againOnly, situations, detailPlace,
     scope, discover, mapCenter, mapLevel, follow, region]);
 
   useEffect(() => {

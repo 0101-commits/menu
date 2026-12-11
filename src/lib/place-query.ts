@@ -5,6 +5,7 @@ import { distanceM, haversine } from './geo';
 import { isOpenNow } from './hours';
 import { rawOf, summarize, type SourceMeans } from './rating';
 import type { SortKey } from './url-state';
+import { filterBySituations, type SituationKey } from './situations';
 
 export interface RegionFilter {
   sido: string;
@@ -19,6 +20,11 @@ export interface PlaceFilters {
   index: SearchIndexEntry[];
   unvisitedOnly: boolean;
   visitedIds: ReadonlySet<string>;
+  /** 평가가 「또 갈래」인 곳만. unvisitedOnly 와 함께 켜지지 않는다. */
+  againOnly?: boolean;
+  againIds?: ReadonlySet<string>;
+  /** 상황 칩. 여러 개면 모두 만족해야 한다. */
+  situations?: readonly SituationKey[];
   openOnly: boolean;
   minScore: number | null;
   ratings: RatingsMap;
@@ -78,6 +84,8 @@ export function filterPlaces(input: Place[], filters: PlaceFilters): Place[] {
 
   if (filters.unvisitedOnly) list = list.filter((place) => !filters.visitedIds.has(place.placeId));
 
+  if (filters.againOnly) list = list.filter((place) => filters.againIds?.has(place.placeId));
+
   // 데이터 전체가 아직 '모름'이면 필터를 적용하지 않는다. 4,084곳 전탈락 회귀 방지.
   if (filters.openOnly && hasHours) {
     const now = filters.now ?? new Date();
@@ -85,6 +93,10 @@ export function filterPlaces(input: Place[], filters: PlaceFilters): Place[] {
       const rating = filters.ratings[place.placeId];
       return isOpenNow(rating?.hours, now, rating?.hoursDay);
     });
+  }
+
+  if (filters.situations?.length) {
+    list = filterBySituations(list, filters.situations, { ratings: filters.ratings, now: filters.now });
   }
 
   if (filters.minScore != null && hasScores) {
@@ -105,7 +117,17 @@ function sortKeyOf({ sort, origin, ratings, means }: SortPlacesOptions): ((place
   return null;
 }
 
+/** 폐업 표시된 곳을 맨 뒤로. 각 묶음 안의 순서는 그대로다. */
+function closedLast(list: Place[]): Place[] {
+  if (!list.some((place) => place.closed)) return list;
+  return [...list.filter((place) => !place.closed), ...list.filter((place) => place.closed)];
+}
+
 export function sortPlaces(input: Place[], options: SortPlacesOptions): Place[] {
+  return closedLast(sortByKey(input, options));
+}
+
+function sortByKey(input: Place[], options: SortPlacesOptions): Place[] {
   // 비교 함수 안에서 점수를 구하면 n log n 번(4,084곳이면 약 10만 번) 다시 계산한다.
   // 지도를 멈출 때마다 이걸 돌아 평점순 132ms·리뷰순 172ms(데스크톱, 휴대폰은 4배 안팎)가 걸렸다.
   // 가게마다 한 번만 구해 두고 숫자로 정렬한다. sort 는 안정 정렬이라 같은 값끼리 순서도 그대로다.

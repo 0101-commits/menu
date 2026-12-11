@@ -9,6 +9,10 @@ export interface DataMeta {
     total: number;
     withKakaoId: number;
     withGoogleId: number;
+    /** 네이버가 폐업으로 표시한 곳. 없으면 빠진다. */
+    closed?: number;
+    /** 네이버가 정보 변경으로 표시한 곳. 없으면 빠진다. */
+    infoChanged?: number;
   };
   ratings: {
     total: number;

@@ -19,6 +19,8 @@ export interface MapFocus {
   lng: number;
   radius: number;
   key: number;
+  /** 있으면 이 점들이 모두 보이게 맞춘다(원은 그리지 않는다). lat·lng 는 중심 표시용이다. */
+  fit?: { lat: number; lng: number }[];
 }
 
 interface Props {

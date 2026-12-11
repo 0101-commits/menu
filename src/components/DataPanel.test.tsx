@@ -52,4 +52,15 @@ describe('DataPanel', () => {
     expect(screen.getByText(/즐겨찾기를 20일째 받지 못했어요/)).toBeInTheDocument();
     expect(screen.getByText(/쿠키가 만료됐을 수 있어요/)).toBeInTheDocument();
   });
+
+  it('폐업·정보 변경 건수는 0보다 클 때만 보여 준다', () => {
+    const props = { open: true, onClose: () => undefined, visitCount: 0, onExport: () => undefined, onImport: () => ({ imported: 0, updated: 0, kept: 0, total: 0 }) };
+    const { rerender } = render(<DataPanel {...props} meta={meta} />);
+    expect(screen.queryByText('네이버 폐업 표시')).not.toBeInTheDocument();
+    expect(screen.queryByText('네이버 정보 변경 표시')).not.toBeInTheDocument();
+    rerender(<DataPanel {...props} meta={{ ...meta, data: { ...meta.data, places: { ...meta.data.places, closed: 3, infoChanged: 0 } } }} />);
+    expect(screen.getByText('네이버 폐업 표시')).toBeInTheDocument();
+    expect(screen.getByText('3곳')).toBeInTheDocument();
+    expect(screen.queryByText('네이버 정보 변경 표시')).not.toBeInTheDocument();
+  });
 });

@@ -4,6 +4,7 @@ import type { AppState, SortKey } from '../lib/url-state';
 import { buildIndex, parseQuery } from '../lib/search';
 import { geocodePlace } from '../lib/kakao';
 import { type SourceMeans } from '../lib/rating';
+import { SITUATIONS, hasSavedAt, parseSituations, situationCounts, type SituationKey } from '../lib/situations';
 import {
   buildPlaceResults,
   diagnoseEmpty,
@@ -11,6 +12,7 @@ import {
   numberedPlaceIds,
   outsideResultCount,
   ratingsCapabilities,
+  scopedPlaces,
   type RegionFilter,
 } from '../lib/place-query';
 
@@ -31,10 +33,12 @@ interface Options {
   mapCenter: { lat: number; lng: number } | null;
   selectedPlace: Place | null;
   visitedIds: ReadonlySet<string>;
+  /** 평가가 「또 갈래」인 곳 */
+  againIds: ReadonlySet<string>;
 }
 
 export function useSearchState({
-  initial, places, ratings, means, visiblePlaces, mapCenter, selectedPlace, visitedIds,
+  initial, places, ratings, means, visiblePlaces, mapCenter, selectedPlace, visitedIds, againIds,
 }: Options) {
   const [query, setQuery] = useState(initial.q ?? initial.near ?? '');
   const [textFilter, setTextFilter] = useState(initial.q ?? '');
@@ -46,7 +50,9 @@ export function useSearchState({
   const [regionOpen, setRegionOpen] = useState(false);
   const [openOnly, setOpenOnly] = useState(Boolean(initial.open));
   const [minScore, setMinScore] = useState<number | null>(initial.min ?? null);
-  const [unvisitedOnly, setUnvisitedOnly] = useState(false);
+  const [unvisitedOnly, setUnvisitedOnlyRaw] = useState(Boolean(initial.unvisited) && !initial.again);
+  const [againOnly, setAgainOnlyRaw] = useState(Boolean(initial.again));
+  const [situations, setSituations] = useState<SituationKey[]>(() => parseSituations(initial.sit));
   const [sort, setSort] = useState<SortKey>(initial.sort ?? 'distance');
   const [geocoding, setGeocoding] = useState(false);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
@@ -65,6 +71,16 @@ export function useSearchState({
       })
       .finally(() => setGeocoding(false));
   }, [initial]);
+
+  // 「안 가 본 곳」과 「또 갈래」는 서로 뜻이 겹치지 않는다. 하나를 켜면 다른 하나는 꺼진다.
+  const setUnvisitedOnly = useCallback((on: boolean) => {
+    setUnvisitedOnlyRaw(on);
+    if (on) setAgainOnlyRaw(false);
+  }, []);
+  const setAgainOnly = useCallback((on: boolean) => {
+    setAgainOnlyRaw(on);
+    if (on) setUnvisitedOnlyRaw(false);
+  }, []);
 
   const index = useMemo(() => buildIndex(places), [places]);
 
@@ -122,9 +138,9 @@ export function useSearchState({
   const { hasHours, hasScores } = useMemo(() => ratingsCapabilities(ratings), [ratings]);
 
   const filterOptions = useMemo(() => ({
-    region, categories, text: textFilter, index, unvisitedOnly, visitedIds,
-    openOnly, minScore, ratings, means,
-  }), [region, categories, textFilter, index, unvisitedOnly, visitedIds, openOnly, minScore, ratings, means]);
+    region, categories, text: textFilter, index, unvisitedOnly, visitedIds, againOnly, againIds,
+    situations, openOnly, minScore, ratings, means,
+  }), [region, categories, textFilter, index, unvisitedOnly, visitedIds, againOnly, againIds, situations, openOnly, minScore, ratings, means]);
 
   const filtered = useMemo(() => buildPlaceResults(
     { places, visiblePlaces, near, radius, scope },
@@ -164,7 +180,7 @@ export function useSearchState({
   }, [hasHours]);
 
   const activeFilters = Boolean(
-    categories.length || region.sido || region.sigungu || region.dong || openOnly || minScore != null || unvisitedOnly,
+    categories.length || region.sido || region.sigungu || region.dong || openOnly || minScore != null || unvisitedOnly || againOnly || situations.length > 0,
   );
   const emptyReason = diagnoseEmpty({
     near: Boolean(near), activeFilters, mapScope: !near && scope === 'map', searchText: Boolean(textFilter.trim()),
@@ -176,8 +192,25 @@ export function useSearchState({
     setRegionOpen(false);
     setOpenOnly(false);
     setMinScore(null);
-    setUnvisitedOnly(false);
+    setUnvisitedOnlyRaw(false);
+    setAgainOnlyRaw(false);
+    setSituations([]);
   }, []);
+  const toggleSituation = useCallback((key: SituationKey) => {
+    setSituations((prev) => prev.includes(key) ? prev.filter((k) => k !== key) : SITUATIONS.map((s) => s.key).filter((k) => k === key || prev.includes(k)));
+  }, []);
+  // 칩마다 "켜면 몇 곳" 을 보이려면 상황만 뺀 목록이 필요하다.
+  const situationChips = useMemo(() => {
+    const base = filterPlaces(
+      scopedPlaces({ places, visiblePlaces, near, radius, scope }),
+      { ...filterOptions, situations: [] },
+    );
+    const counts = situationCounts(base, situations, { ratings });
+    const showRecent = hasSavedAt(places);
+    return SITUATIONS
+      .filter((s) => s.key !== 'recent' || showRecent)
+      .map((s) => ({ key: s.key, label: s.label, count: counts[s.key], on: situations.includes(s.key), keyword: Boolean(s.keyword) }));
+  }, [places, visiblePlaces, near, radius, scope, filterOptions, situations, ratings]);
   const clearNear = useCallback(() => { setNear(null); setQuery(''); setTextFilter(''); }, []);
   const clearSearch = useCallback(() => { setQuery(''); setTextFilter(''); setSearchNotice(null); }, []);
   const widenRadius = useCallback(() => setRadius((value) => value < 500 ? 500 : value < 1000 ? 1000 : 2000), []);
@@ -200,7 +233,7 @@ export function useSearchState({
   return {
     query, setQuery, textFilter, categories, setCategories, near, setNear, radius, setRadius,
     scope, setScope, region, setRegion, regionOpen, setRegionOpen, openOnly, setOpenOnly,
-    minScore, setMinScore, unvisitedOnly, setUnvisitedOnly, sort, setSort,
+    minScore, setMinScore, unvisitedOnly, setUnvisitedOnly, againOnly, setAgainOnly, situations, toggleSituation, situationChips, sort, setSort,
     geocoding, searchNotice, setSearchNotice, runSearch, handleQueryChange, pickNow,
     filtered, allFiltered, outsideCount, origin, distanceOrigin, hasHours, hasScores,
     canSortDistance, activeFilters, emptyReason, resetFilters, clearNear, clearSearch, widenRadius,

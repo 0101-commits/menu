@@ -7,13 +7,22 @@ import { useCallback, useEffect, useState } from 'react';
 
 export const VISITS_KEY = 'matpin-visits';
 const FILE_KIND = 'matpin-visits';
-const FILE_VERSION = 1;
+const FILE_VERSION = 2;
+/** 이전 파일(평가 없음). 계속 가져올 수 있어야 한다. */
+const SUPPORTED_VERSIONS: readonly number[] = [1, FILE_VERSION];
 const MAX_IMPORT_BYTES = 2_000_000;
+
+export type Verdict = 'again' | 'ok' | 'meh';
+
+export const VERDICTS: readonly Verdict[] = ['again', 'ok', 'meh'];
+export const VERDICT_LABEL: Record<Verdict, string> = { again: '또 갈래', ok: '괜찮았어', meh: '별로' };
 
 export interface Visit {
   /** 마지막 방문 표시 시각 */
   at: string;
   note?: string;
+  /** 가 본 뒤의 평가. 파일 버전 2부터. */
+  verdict?: Verdict;
 }
 
 export type Visits = Record<string, Visit>;
@@ -46,9 +55,13 @@ export function validateVisits(value: unknown): Visits {
     if (raw.note != null && typeof raw.note !== 'string') {
       throw new Error('메모 형식이 올바르지 않습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.');
     }
+    if (raw.verdict != null && !VERDICTS.includes(raw.verdict as Verdict)) {
+      throw new Error('평가 형식이 올바르지 않습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.');
+    }
     out[placeId] = {
       at: new Date(raw.at).toISOString(),
       ...(typeof raw.note === 'string' && raw.note.trim() ? { note: raw.note.trim() } : {}),
+      ...(raw.verdict ? { verdict: raw.verdict as Verdict } : {}),
     };
   }
   return out;
@@ -59,7 +72,7 @@ export function parseVisitsJson(text: string): Visits {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('파일을 읽지 못했습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.'); }
   if (isRecord(parsed) && parsed.kind === FILE_KIND) {
-    if (parsed.version !== FILE_VERSION) throw new Error('지원하지 않는 방문 기록 파일 버전입니다.');
+    if (typeof parsed.version !== 'number' || !SUPPORTED_VERSIONS.includes(parsed.version)) throw new Error('지원하지 않는 방문 기록 파일 버전입니다.');
     return validateVisits(parsed.visits);
   }
   // 2026-09 이전 exportJson이 만든 원시 Record 파일도 복원한다.
@@ -81,7 +94,7 @@ export function mergeVisits(current: Visits, incoming: Visits): { visits: Visits
     }
     if (Date.parse(next.at) > Date.parse(prev.at)) {
       // 새 기록에 메모가 없다고 기존 메모를 파괴하지 않는다. 기본 병합은 비파괴적이다.
-      visits[placeId] = { ...prev, ...next, note: next.note ?? prev.note };
+      visits[placeId] = { ...prev, ...next, note: next.note ?? prev.note, verdict: next.verdict ?? prev.verdict };
       updated++;
     } else {
       kept++;
@@ -185,6 +198,18 @@ export function useVisits() {
     });
   }, []);
 
+  const setVerdict = useCallback((placeId: string, verdict: Verdict | null) => {
+    setVisits((prev) => {
+      const cur = prev[placeId];
+      if (!cur) return prev;
+      const { verdict: _old, ...rest } = cur;
+      void _old;
+      const next = { ...prev, [placeId]: verdict ? { ...rest, verdict } : rest };
+      write(next);
+      return next;
+    });
+  }, []);
+
   const exportJson = useCallback(() => {
     const blob = new Blob([serializeVisits(visits)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -203,5 +228,5 @@ export function useVisits() {
     return merged.summary;
   }, []);
 
-  return { visits, toggle, setNote, exportJson, importJson };
+  return { visits, toggle, setNote, setVerdict, exportJson, importJson };
 }

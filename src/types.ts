@@ -23,6 +23,12 @@ export interface Place {
   kakaoId?: string;
   googlePlaceId?: string;
   matchConfidence?: 'high' | 'medium';
+  /** 네이버 즐겨찾기가 available=false 로 준 곳(폐업). 기본값(아님)이면 필드가 없다. */
+  closed?: boolean;
+  /** 네이버가 정보 불일치(bookmarkMismatchInfo)로 표시한 곳. */
+  infoChanged?: boolean;
+  /** 네이버에 저장한 시각(ISO). 수집이 creationTime 을 받기 전 데이터에는 없다. */
+  savedAt?: string;
 }
 
 export interface NaverRating {

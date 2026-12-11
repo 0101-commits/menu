@@ -6,11 +6,13 @@
 
 import { useEffect, useRef } from 'react';
 import { X, Clock, UtensilsCrossed, Tag, CalendarCheck, Navigation, Check, Sparkles, Users, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Callout, Chip } from '@seed-design/react';
 import type { Place, PlaceDetails, Ratings } from '../types';
 import { BrandDot, brandName, type Brand } from './BrandDot';
 import { PlaceLinks } from './PlaceLinks';
 import { colorOf } from '../lib/categories';
 import { agoLabel, formatCount, formatPrice, formatScore, rankLabel, rawOf, scoreLabel, summarize, type SourceMeans } from '../lib/rating';
+import { VERDICTS, VERDICT_LABEL, type Verdict } from '../lib/visits';
 import { openStatus, todayIndex, seoulDay, seoulHour, splitBreak } from '../lib/hours';
 
 interface Props {
@@ -20,9 +22,11 @@ interface Props {
   means: SourceMeans;
   googleEnabled: boolean;
   onClose: () => void;
-  visit?: { at: string; note?: string };
+  visit?: { at: string; note?: string; verdict?: Verdict };
   onToggleVisit: (placeId: string) => void;
   onNote: (placeId: string, note: string) => void;
+  /** 같은 평가를 다시 누르면 null 로 지운다. */
+  onVerdict?: (placeId: string, verdict: Verdict | null) => void;
   /** 목록 안에서 이전·다음 가게로. 목록에 없는 가게(지도에서 바로 고른 것 등)면 없다. */
   nav?: { onPrev?: () => void; onNext?: () => void; position: string };
 }
@@ -82,7 +86,7 @@ function BusyChart({ busy }: { busy: NonNullable<PlaceDetails['busy']> }) {
 }
 
 export function PlaceSheet({
-  place, ratings, details, means, googleEnabled, onClose, visit, onToggleVisit, onNote, nav,
+  place, ratings, details, means, googleEnabled, onClose, visit, onToggleVisit, onNote, onVerdict, nav,
 }: Props) {
   // 좌우로 밀어 목록의 이전·다음 가게로(카카오맵 6.28 「장소 패널 좌우 넘기기」).
   // 밀리는 동안 본문을 손가락을 따라 조금 움직여 넘어간다는 걸 보여 준다 — 매 움직임마다
@@ -187,6 +191,14 @@ export function PlaceSheet({
 
       {/* 가게가 바뀌면 본문을 새로 띄운다 — 스크롤을 맨 위로, 메모 칸도 그 가게 것으로. */}
       <div key={place.placeId} ref={body} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
+        {(place.closed || place.infoChanged) && (
+          <Callout.Root tone="warning" className="mb-3" role="status">
+            <Callout.Content>
+              <Callout.Description>네이버에서 폐업 또는 정보 변경으로 표시된 곳이에요. 네이버에서 확인해 보세요.</Callout.Description>
+            </Callout.Content>
+          </Callout.Root>
+        )}
+
         {rank && (
           <p className="m-0 mb-3 inline-block text-xs font-medium text-primary-fg bg-primary-weak px-2.5 py-1 rounded-full">
             {rank}
@@ -364,6 +376,26 @@ export function PlaceSheet({
             <Check className="w-4 h-4" aria-hidden="true" />
             {visit ? `가본 곳 · ${visit.at.slice(0, 10)}` : '가본 곳으로 표시'}
           </button>
+
+          {visit && onVerdict && (
+            <div role="group" aria-label="다녀온 뒤 평가" className="mt-2 flex flex-wrap gap-1.5">
+              {VERDICTS.map((v) => {
+                const on = visit.verdict === v;
+                return (
+                  <Chip.Root
+                    key={v}
+                    size="large"
+                    variant="outlineWeak"
+                    data-checked={on || undefined}
+                    aria-pressed={on}
+                    onClick={() => onVerdict(place.placeId, on ? null : v)}
+                  >
+                    <Chip.Label data-checked={on || undefined}>{VERDICT_LABEL[v]}</Chip.Label>
+                  </Chip.Root>
+                );
+              })}
+            </div>
+          )}
 
           {visit && (
             <>

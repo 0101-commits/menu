@@ -59,6 +59,7 @@ function latest(re) {
 }
 
 const round7 = (n) => Math.round(n * 1e7) / 1e7;
+const toIso = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : undefined);
 
 // ---------- 입력 ----------
 const existing = readPlaces();
@@ -78,6 +79,7 @@ if (FROM_EXISTING) {
   base = existing.map((o) => ({
     sid: o.placeId, name: o.name, py: o.lat, px: o.lng,
     addr: o.address, mcidRaw: o.mcidName, type: 'place', folder: o.folder ?? o.category,
+    available: o.closed ? false : undefined, mismatch: o.infoChanged ? true : undefined, creationTime: o.savedAt,
   }));
 } else {
   rawFile = latest(/^myplace-.*\.json$/);
@@ -137,6 +139,10 @@ for (const b of base) {
     kakaoId: m.kakaoId ?? prev?.kakaoId,
     googlePlaceId: m.googlePlaceId ?? prev?.googlePlaceId,
     matchConfidence: m.confidence ?? prev?.matchConfidence,
+    // 수집분에 키가 있으면 그 값이 최신이다. 없으면(옛 raw) 기존 값을 유지한다.
+    closed: b.available === undefined ? prev?.closed : b.available === false,
+    infoChanged: b.mismatch === undefined ? prev?.infoChanged : b.mismatch === true,
+    savedAt: toIso(b.creationTime) ?? prev?.savedAt,
   });
 }
 
@@ -184,6 +190,7 @@ const failed = gates.filter(([, pass]) => !pass);
 const matched = final.filter((p) => p.kakaoId).length;
 console.log(`\n추가 ${added.length} / 변경 ${updated.length} / 유지 ${unchanged.length} / 삭제 ${removed.length} → 최종 ${final.length}건`);
 console.log(`카카오 매칭 ${matched}건 (${((matched / final.length) * 100).toFixed(1)}%) · 구글 매칭 ${final.filter((p) => p.googlePlaceId).length}건`);
+console.log(`네이버 폐업 표시 ${final.filter((p) => p.closed).length}건 · 정보 변경 ${final.filter((p) => p.infoChanged).length}건 · 저장 시각 ${final.filter((p) => p.savedAt).length}건`);
 console.log(`제외: 폐업 ${problems.gone.length} / 주소 불가 ${problems.noAddress.length} / 좌표 없음 ${problems.noCoord.length} / 분류 밖 ${problems.badCategory.length}`);
 
 // ---------- 리포트 ----------
@@ -199,7 +206,9 @@ fs.writeFileSync(path.join(REPORT_DIR, `diff-${stamp}.md`), [
   '## 요약', '', '| | 건수 |', '|---|---:|',
   `| 추가 | ${added.length} |`, `| 변경 | ${updated.length} |`, `| 유지 | ${unchanged.length} |`,
   `| 삭제 | ${removed.length} |`, `| **최종** | **${final.length}** |`,
-  `| 카카오 매칭 | ${matched} |`, `| 구글 매칭 | ${final.filter((p) => p.googlePlaceId).length} |`, '',
+  `| 카카오 매칭 | ${matched} |`, `| 구글 매칭 | ${final.filter((p) => p.googlePlaceId).length} |`,
+  `| 네이버 폐업 표시(available=false) | ${final.filter((p) => p.closed).length} |`,
+  `| 네이버 정보 변경 표시 | ${final.filter((p) => p.infoChanged).length} |`, '',
   '## 게이트', '', '| 항목 | 결과 | 비고 |', '|---|---|---|',
   ...gates.map(([n, p, d]) => `| ${n} | ${p ? 'PASS' : 'FAIL'} | ${d || '—'} |`), '',
   '## 대분류별 최종 분포', '', '| 대분류 | 건수 |', '|---|---:|',
@@ -236,6 +245,9 @@ const out = final.map((p) => {
   if (p.kakaoId) o.kakaoId = p.kakaoId;
   if (p.googlePlaceId) o.googlePlaceId = p.googlePlaceId;
   if (p.matchConfidence) o.matchConfidence = p.matchConfidence;
+  if (p.closed) o.closed = true;
+  if (p.infoChanged) o.infoChanged = true;
+  if (p.savedAt) o.savedAt = p.savedAt;
   return o;
 });
 

@@ -13,8 +13,9 @@
 
 import { useEffect, useState } from 'react';
 import { Search, X, SlidersHorizontal, ChevronDown, ChevronUp } from 'lucide-react';
-import { TextField, SegmentedControl } from '@seed-design/react';
+import { TextField, SegmentedControl, Chip } from '@seed-design/react';
 import type { SortKey } from '../lib/url-state';
+import type { SituationKey } from '../lib/situations';
 
 const RADII = [300, 500, 1000, 2000];
 
@@ -47,6 +48,12 @@ interface Props {
 
   unvisitedOnly: boolean;
   onUnvisitedOnlyChange: (v: boolean) => void;
+  /** 상황 칩. count 는 지금 다른 필터를 그대로 두고 이 칩을 켰을 때의 곳 수. */
+  situationChips: { key: SituationKey; label: string; count: number; on: boolean; keyword: boolean }[];
+  onSituationToggle: (key: SituationKey) => void;
+  /** 「또 갈래」로 평가한 곳만. 안 가 본 곳과 함께 켜지지 않는다(켜는 쪽에서 다른 쪽을 끈다). */
+  againOnly: boolean;
+  onAgainOnlyChange: (v: boolean) => void;
 
   /** 지도를 움직이면 목록도 따라갈지. 끄면 목록이 얼고 지도에 "이 지역에서 다시 찾기" 가 뜬다 */
   follow: boolean;
@@ -91,7 +98,7 @@ export function ListToolbar({
   nearLabel, radius, onRadiusChange, onClearNear,
   openOnly, onOpenOnlyChange, openOnlyAvailable, minScore, onMinScoreChange,
   sort, onSortChange, canSortDistance, discover, onDiscoverChange,
-  unvisitedOnly, onUnvisitedOnlyChange, onPickNow, follow, onFollowChange,
+  unvisitedOnly, onUnvisitedOnlyChange, againOnly, onAgainOnlyChange, situationChips, onSituationToggle, onPickNow, follow, onFollowChange,
   regionOpen, onRegionOpenChange, regionLabel, total,
   alwaysExpanded = false, children,
 }: Props) {
@@ -104,7 +111,7 @@ export function ListToolbar({
 
   // 접었을 때도 몇 개가 걸려 있는지는 보여야 한다. 안 그러면 "왜 이것밖에 안 나오지" 가 된다.
   const activeCount =
-    (openOnly ? 1 : 0) + (unvisitedOnly ? 1 : 0) + (minScore != null ? 1 : 0) +
+    (openOnly ? 1 : 0) + (unvisitedOnly ? 1 : 0) + (againOnly ? 1 : 0) + situationChips.filter((c) => c.on).length + (minScore != null ? 1 : 0) +
     (regionLabel ? 1 : 0) + (discover ? 1 : 0) + (scope === 'all' ? 1 : 0);
 
   return (
@@ -253,6 +260,14 @@ export function ListToolbar({
         </button>
         <button
           type="button"
+          onClick={() => onAgainOnlyChange(!againOnly)}
+          className={chip(againOnly)}
+          aria-pressed={againOnly}
+        >
+          또 갈래
+        </button>
+        <button
+          type="button"
           onClick={() => onMinScoreChange(minScore === 4 ? null : 4)}
           className={chip(minScore === 4)}
           aria-pressed={minScore === 4}
@@ -269,6 +284,39 @@ export function ListToolbar({
           {regionLabel ?? '행정구역'}
         </button>
       </div>
+      )}
+
+      {/* 상황 칩. 켠 것을 모두 만족하는 곳만 남는다(AND). */}
+      {expanded && situationChips.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <div className={SCROLL_ROW} role="group" aria-label="상황">
+            {situationChips.map((c) => {
+              const disabled = !c.on && c.count === 0;
+              return (
+                <Chip.Root
+                  key={c.key}
+                  size="large"
+                  variant="outlineWeak"
+                  data-checked={c.on || undefined}
+                  aria-pressed={c.on}
+                  disabled={disabled}
+                  onClick={() => onSituationToggle(c.key)}
+                  className="shrink-0"
+                >
+                  <Chip.Label data-checked={c.on || undefined}>
+                    <span className="inline-flex items-center gap-1.5">
+                      {c.label}
+                      <span className="opacity-60 tabular-nums">{c.count.toLocaleString()}</span>
+                    </span>
+                  </Chip.Label>
+                </Chip.Root>
+              );
+            })}
+          </div>
+          {situationChips.some((c) => c.on && c.keyword) && (
+            <p className="m-0 text-xs text-fg-subtle">혼밥·대화·모임·특별한 날·가성비는 방문자 리뷰 상위 키워드 기준이에요.</p>
+          )}
+        </div>
       )}
     </div>
   );
