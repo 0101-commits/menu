@@ -3,11 +3,13 @@
 // 원본에는 수집 시각·실패 사유가 섞여 있다. 앱에 필요한 것만 남겨 크기를 줄이고,
 // 실패율을 게이트로 검사한다. 비공식 경로를 쓰는 만큼 조용히 망가지는 것을 막는 게 목적이다.
 //
+// 칸마다 마지막으로 받은 시각은 data/ratings-state.json 에 따로 남긴다(공개하지 않는 운영 기록).
+//
 // 사용: node scripts/build-ratings.mjs [--dry]
 
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, args } from './lib/places-io.mjs';
-import { kakaoBelongs } from './lib/ratings-state.mjs';
+import { kakaoBelongs, serializeState, stateFromRaw, STATE_FILE } from './lib/ratings-state.mjs';
 
 const A = args();
 const IN = 'raw/ratings.json';
@@ -224,5 +226,10 @@ if (A.dry) { console.log('\n--dry 이므로 쓰지 않았습니다.'); process.e
 
 writeJson(OUT, out);
 if (!detailsShrunk.length) writeJson(DETAILS_OUT, details);
+// 칸마다 언제 받은 값인지. 다음 실행의 restore-ratings 가 이걸로 at 을 되살린다(커밋되는 운영 기록).
+const state = stateFromRaw(raw, places);
+fs.mkdirSync('data', { recursive: true });
+fs.writeFileSync(STATE_FILE, serializeState(state));
+console.log(`${STATE_FILE} — ${Object.keys(state).length}곳 수집 시각`);
 console.log(`\n${OUT} — ${stat.entries}건 · ${(fs.statSync(OUT).size / 1024).toFixed(0)}KB`);
 if (!detailsShrunk.length) console.log(`${DETAILS_OUT} — ${detailsCount}건 · ${(fs.statSync(DETAILS_OUT).size / 1024).toFixed(0)}KB`);

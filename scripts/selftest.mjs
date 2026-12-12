@@ -17,7 +17,7 @@ import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-ru
 import { deployVars } from './deploy-worker.mjs';
 import { fetchReason, failureReport, SYNC_STAGES, googleAuthInfo, googleKeyIssue } from './lib/ci-report.mjs';
 import { spawnSync } from 'node:child_process';
-import { settle, missingWants } from './lib/ratings-state.mjs';
+import { settle, missingWants, restore, stateFromRaw, serializeState, stateFromHistory, STATE_FILE } from './lib/ratings-state.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -884,6 +884,105 @@ it('build-ratings: 실패가 얹힌 칸은 직전 값을 내보내고 실패로 
     assert.match(r.stdout, /네이버 파싱 실패율 < 1% — 0\.67% \(1\/150\)/);
     assert.match(r.stdout, /카카오 파싱 실패율 < 1% — 0\.00%/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- 평점 복원(항목별 수집 시각) ----------
+it('복원은 항목·소스마다 실제 수집 시각을 쓴다(얕은 복제의 마지막 커밋 날짜를 모든 항목에 찍지 않는다)', () => {
+  const published = {
+    1: { naver: { score: 4 }, kakao: { score: 3, count: 1 }, hours: ['월 10:00 ~ 20:00'] },
+    2: { naver: { score: 5 } },
+  };
+  const state = { 1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:20Z', kid: '15' } };
+  const { store } = restore({ published, details: { 1: { ai: '요약' } }, state, cache: {} });
+  assert.equal(store[1].naver.at, '2026-10-20T02:13Z');
+  assert.equal(store[1].kakao.at, '2026-12-02T16:20Z');
+  assert.equal(store[1].kakao.id, '15');
+  assert.equal(store[1].kakao.ai, '요약');
+  assert.deepEqual(store[1].hours, ['월 10:00 ~ 20:00']);
+  // 모르면 찍지 않는다 → 다음 수집이 다시 받는다(안전한 쪽).
+  assert.equal(store[2].naver.at, undefined);
+});
+
+it('복원: raw 캐시는 공개본보다 새 칸에만 쓴다(동기화가 새로 받은 값을 옛 캐시가 되돌리지 않게)', () => {
+  // 12-12: 보강 캐시 00:04 저장 → 01:09 동기화가 네이버를 새로 받아 공개. 다음 보강이 캐시로 되돌릴 뻔했다.
+  const published = { 1: { naver: { score: 4.5, visitors: 900 } }, 2: { naver: { score: 3 } } };
+  const state = { 1: { n: '2026-12-12T01:09Z' }, 2: { n: '2026-11-01T00:00Z' } };
+  const cache = {
+    1: { naver: { score: 4.2, visitors: 800, at: '2026-12-12T00:04:00.000Z' } },
+    2: { naver: { score: 3.3, at: '2026-12-05T00:00:00.000Z' } }, // 공개보다 새 수집분(커밋 전에 끊긴 실행)
+    3: { naver: { error: 'HTTP 500', errorAt: '2026-12-05T00:00:00.000Z' } }, // 공개본에 없는 진행분은 그대로
+  };
+  const { store, fromCache } = restore({ published, details: {}, state, cache });
+  assert.equal(store[1].naver.score, 4.5, '옛 캐시가 새 공개값을 덮었다');
+  assert.equal(store[2].naver.score, 3.3);
+  assert.equal(store[3].naver.error, 'HTTP 500');
+  assert.equal(fromCache, 1);
+  // 공개본 칸의 날짜를 모르면 공개본을 믿는다(캐시가 옛 값일 수 있다).
+  const unknown = restore({ published, details: {}, state: {}, cache }).store;
+  assert.equal(unknown[1].naver.score, 4.5);
+});
+
+it('복원: 카카오에서 사라짐 관측은 공개본에 칸이 없어도 상태 파일에서 되살린다(두 번 확인을 셀 수 있게)', () => {
+  const { store } = restore({ published: { 1: { naver: { score: 4 } } }, details: {}, cache: {},
+    state: { 1: { n: '2026-12-01T00:00Z', k: '2026-12-01T00:00Z', kid: '15', kg: 1 } } });
+  assert.deepEqual(store[1].kakao, { gone: true, goneCount: 1, at: '2026-12-01T00:00Z', id: '15' });
+});
+
+it('상태 파일은 수집 원본에서 소스별 마지막 성공 시각·카카오 ID·사라짐 횟수만 뽑는다', () => {
+  const places = [{ placeId: '1', kakaoId: '15' }, { placeId: '2', kakaoId: '20' }, { placeId: '3' }, { placeId: '4', kakaoId: '40' }];
+  const raw = {
+    1: { naver: { score: 4, at: '2026-12-12T01:09:33.120Z', lastError: 'x' }, kakao: { score: 3, at: '2026-12-02T16:20:00.000Z', id: '15' } },
+    2: { naver: { error: 'HTTP 500', errorAt: '2026-12-12T01:00:00.000Z' }, kakao: { gone: true, goneCount: 2, at: '2026-12-12T01:00:00.000Z', id: '20' } },
+    3: { kakao: { score: 1, at: '2026-12-01T00:00:00.000Z', id: '9' } }, // 카카오 ID 가 지워진 곳
+    4: { kakao: { score: 1, at: '2026-12-01T00:00:00.000Z', id: '41' } }, // 다른 ID 로 받은 값
+    9: { naver: { score: 1, at: '2026-12-01T00:00:00.000Z' } }, // 목록에 없는 곳
+  };
+  assert.deepEqual(stateFromRaw(raw, places), {
+    1: { n: '2026-12-12T01:09Z', k: '2026-12-02T16:20Z', kid: '15' },
+    2: { k: '2026-12-12T01:00Z', kid: '20', kg: 2 },
+  });
+  const text = serializeState({ 2: { n: 'b' }, 10: { n: 'c' }, 1: { n: 'a' } });
+  assert.deepEqual(JSON.parse(text), { 1: { n: 'a' }, 2: { n: 'b' }, 10: { n: 'c' } });
+  assert.equal(text.split('\n').length, 6, '한 줄에 한 곳(diff 가 읽히게)');
+  assert.equal(STATE_FILE, 'data/ratings-state.json');
+});
+
+it('처음 상태 파일은 공개본 이력에서 칸이 마지막으로 바뀐 커밋 날짜로 만든다(더 오래된 쪽 = 안전한 쪽)', () => {
+  const v = (date, ratings) => ({ date, ratings });
+  const state = stateFromHistory([
+    v('2026-10-14T11:18:23Z', { 1: { naver: { score: 4 }, kakao: { score: 3 } }, 2: { naver: { score: 5 } } }),
+    v('2026-10-20T02:13:49Z', { 1: { naver: { score: 4.1 }, kakao: { score: 3 } }, 2: { naver: { score: 5 } } }),
+    v('2026-12-02T16:47:15Z', { 1: { naver: { score: 4.1 }, kakao: { score: 3.2 } }, 2: { naver: { score: 5 } } }),
+  ], [{ placeId: '1', kakaoId: '15' }, { placeId: '2' }]);
+  assert.deepEqual(state, {
+    1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:47Z', kid: '15' },
+    2: { n: '2026-10-14T11:18Z' },
+  });
+});
+
+it('restore-ratings.mjs 는 git 이력이 아니라 상태 파일을 읽고, build-ratings 가 상태 파일을 쓴다', () => {
+  const src = fs.readFileSync(new URL('./restore-ratings.mjs', import.meta.url), 'utf8');
+  assert.ok(!/child_process|execFileSync/.test(src), 'restore-ratings 가 아직 git 이력 날짜를 쓴다');
+  const dir = tempWith({
+    'public/data/places.json': [{ id: 1, name: '가', category: '한식', placeId: '1', lat: 37.5, lng: 127, address: '서울특별시 중구 명동 1', kakaoId: '15' }],
+    'public/data/ratings.json': { 1: { naver: { score: 4, visitors: 1 }, kakao: { score: 3, count: 1 } } },
+    'data/ratings-state.json': { 1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:20Z', kid: '15' } },
+  });
+  try {
+    let r = runIn(dir, './restore-ratings.mjs');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readIn(dir, 'raw/ratings.json')[1].naver.at, '2026-10-20T02:13Z');
+    r = runIn(dir, './build-ratings.mjs');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(readIn(dir, 'data/ratings-state.json'), { 1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:20Z', kid: '15' } });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('동기화·보강 워크플로는 상태 파일을 데이터와 같이 커밋한다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const commit = workflowSteps(file).find((s) => s.id === 'commit');
+    assert.match(commit.block, /git add [^\n]*data\/ratings-state\.json/, `${file}: 상태 파일을 커밋하지 않는다`);
+  }
 });
 
 await Promise.all(pending);
