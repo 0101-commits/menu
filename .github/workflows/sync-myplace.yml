@@ -150,7 +150,9 @@ jobs:
           if [ "${{ inputs.quick }}" = "true" ]; then echo '빠른 반영: 평점 수집 건너뜀'; exit 0; fi
           # 10# : 08·09주를 bash 가 8진수로 읽어 단계가 죽지 않게 한다.
           node scripts/ratings.mjs --force --shard=$(( (10#$(date +%V) % 4) + 1 ))/4
-          node scripts/ratings.mjs --missing=entry
+          # 새로 저장한 곳 + 네이버 칸이 빠진 곳 + 카카오 ID 는 있는데 카카오 칸이 빠진 곳. 실패로 칸이 빠진 곳이
+          # 샤드(4주에 한 번)를 기다리지 않게 한다.
+          node scripts/ratings.mjs --missing=entry,naver,kakao
 
       - name: ratings.json 생성 + 게이트
         id: ratings_build

@@ -7,6 +7,7 @@
 
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, args } from './lib/places-io.mjs';
+import { kakaoBelongs } from './lib/ratings-state.mjs';
 
 const A = args();
 const IN = 'raw/ratings.json';
@@ -34,7 +35,7 @@ const out = {};
 const details = {};
 const stat = {
   entries: 0, naverScore: 0, naverNoScore: 0, naverFail: 0, naverGone: 0,
-  kakaoScore: 0, kakaoFail: 0, closed: 0, orphan: 0,
+  kakaoScore: 0, kakaoFail: 0, kakaoGone: 0, kakaoStale: 0, closed: 0, orphan: 0,
   hours: { kakao: 0, naver: 0, restored: 0 },
   menus: { kakao: 0, naver: 0, restored: 0 },
 };
@@ -50,7 +51,10 @@ for (const [sid, v] of Object.entries(raw)) {
   // 다음 빌드에서 "폐업 추정" 배지가 조용히 사라진다.
   if (v.closed) entry.closed = true;
 
+  // 실패가 직전 정상 값 위에 얹힌 칸(lastError, ratings-state.mjs settle)은 직전 값을 그대로 내보내고
+  // 실패율에는 센다. 예전에는 실패 칸을 통째로 빼서 한 번의 실패가 평점을 몇 주씩 지웠다.
   const n = v.naver;
+  const nOk = Boolean(n && !n.error && !n.gone && !n.parseError);
   if (n) {
     if (n.error) stat.naverFail++;
     else if (n.gone) { stat.naverGone++; closedList.push(`${place.name} — 네이버 페이지 없음`); entry.closed = true; }
@@ -59,7 +63,8 @@ for (const [sid, v] of Object.entries(raw)) {
       // 0 은 "점수 없음" 이다(shared/parse-place.mjs 주석 참고). 이미 받아 둔 옛 수집분에도
       // 0 이 섞여 있으므로 여기서 한 번 더 걸러 낸다.
       const score = n.score ? n.score : null;
-      if (score == null) stat.naverNoScore++; else stat.naverScore++;
+      if (n.lastError) stat.naverFail++;
+      else if (score == null) stat.naverNoScore++; else stat.naverScore++;
       entry.naver = {
         score,
         visitors: n.visitors ?? 0,
@@ -74,11 +79,18 @@ for (const [sid, v] of Object.entries(raw)) {
     }
   }
 
+  // 카카오 칸은 그 값을 받은 카카오 ID 가 지금 장소의 ID 일 때만 내보낸다. 매칭이 지워지거나 바뀌면
+  // 옛 ID 의 평점이 다른 가게(또는 ID 없는 가게)에 남는다.
+  // 카카오에서 사라짐(gone)은 실패가 아니라 관측이다 — 실패율에 안 센다(match.mjs 가 ID 를 다시 찾는다).
   const k = v.kakao;
+  const kOk = Boolean(k && !k.error && !k.gone && kakaoBelongs(k, place));
   if (k) {
-    if (k.error || k.gone) stat.kakaoFail++;
+    if (k.error) stat.kakaoFail++;
+    else if (k.gone) stat.kakaoGone++;
+    else if (!kakaoBelongs(k, place)) stat.kakaoStale++;
     else {
-      if (k.score != null) stat.kakaoScore++;
+      if (k.lastError) stat.kakaoFail++;
+      else if (k.score != null) stat.kakaoScore++;
       if (k.closed) { stat.closed++; closedList.push(`${place.name} — 카카오 영업상태 아님`); entry.closed = true; }
       entry.kakao = {
         score: k.score ?? null,
@@ -105,10 +117,10 @@ for (const [sid, v] of Object.entries(raw)) {
   // 그대로 실려 오는데 어느 소스에서 왔는지가 남아 있지 않다. 여기서 안 받아 주면
   // raw/ 캐시가 빈 실행마다 영업시간이 통째로 사라진다.
   const hoursFrom =
-    (k && !k.error && !k.gone && k.hours?.some((h) => h.trim())
+    (kOk && k.hours?.some((h) => h.trim())
       ? { hours: k.hours, hoursDay: seoulDay(k.at ?? Date.now()), src: 'kakao' }
       : null) ??
-    (n && !n.error && !n.gone && n.hours?.some((h) => h.trim())
+    (nOk && n.hours?.some((h) => h.trim())
       ? { hours: n.hours, hoursDay: n.hoursDay ?? seoulDay(n.at ?? Date.now()), src: 'naver' }
       : null) ??
     (v.hours?.some((h) => h.trim()) ? { hours: v.hours, hoursDay: v.hoursDay ?? 0, src: 'restored' } : null);
@@ -119,8 +131,8 @@ for (const [sid, v] of Object.entries(raw)) {
   }
 
   const menusFrom =
-    (k && !k.error && !k.gone && k.menus?.length ? { menus: k.menus, src: 'kakao' } : null) ??
-    (n && !n.error && !n.gone && n.menus?.length ? { menus: n.menus, src: 'naver' } : null) ??
+    (kOk && k.menus?.length ? { menus: k.menus, src: 'kakao' } : null) ??
+    (nOk && n.menus?.length ? { menus: n.menus, src: 'naver' } : null) ??
     (v.menus?.length ? { menus: v.menus, src: 'restored' } : null);
   if (menusFrom) {
     entry.menus = menusFrom.menus.slice(0, 3);
@@ -133,7 +145,7 @@ for (const [sid, v] of Object.entries(raw)) {
 // ---------- 게이트 ----------
 const naverTried = stat.naverScore + stat.naverNoScore + stat.naverFail + stat.naverGone;
 const naverFailRate = naverTried ? stat.naverFail / naverTried : 0;
-const kakaoTried = stat.kakaoScore + stat.kakaoFail;
+const kakaoTried = stat.kakaoScore + stat.kakaoFail + stat.kakaoGone;
 const kakaoFailRate = kakaoTried ? stat.kakaoFail / kakaoTried : 0;
 
 // 이미 내보낸 것보다 크게 줄었으면 쓰지 않는다.
@@ -169,7 +181,7 @@ const gates = [
 
 console.log(`입력 ${IN} — ${Object.keys(raw).length}건 (장소 목록에 없는 것 ${stat.orphan}건 제외)`);
 console.log(`네이버: 점수 ${stat.naverScore} · 점수없음 ${stat.naverNoScore} · 실패 ${stat.naverFail} · 페이지없음 ${stat.naverGone}`);
-console.log(`카카오: 점수 ${stat.kakaoScore} · 실패 ${stat.kakaoFail} (kakaoId 보유 장소 ${withKakaoId}건)`);
+console.log(`카카오: 점수 ${stat.kakaoScore} · 실패 ${stat.kakaoFail} · 사라짐 ${stat.kakaoGone} · 다른 ID 값이라 뺌 ${stat.kakaoStale} (kakaoId 보유 장소 ${withKakaoId}건)`);
 console.log(`영업시간: 카카오 ${stat.hours.kakao} + 네이버 ${stat.hours.naver} + 복원 ${stat.hours.restored} = ${stat.hours.kakao + stat.hours.naver + stat.hours.restored}건`);
 console.log(`대표메뉴: 카카오 ${stat.menus.kakao} + 네이버 ${stat.menus.naver} + 복원 ${stat.menus.restored} = ${stat.menus.kakao + stat.menus.naver + stat.menus.restored}건`);
 console.log(`상세: AI 요약 ${Object.values(details).filter((d) => d.ai).length} · 시간대별 방문 ${Object.values(details).filter((d) => d.busy).length}`);
@@ -197,6 +209,7 @@ fs.writeFileSync(
     `| 네이버 파싱 실패 | ${stat.naverFail} |`,
     `| 카카오 점수 확보 | ${stat.kakaoScore} |`,
     `| 카카오 파싱 실패 | ${stat.kakaoFail} |`,
+    `| 카카오에서 사라짐 | ${stat.kakaoGone} |`,
     `| 영업시간 (카카오+네이버+복원) | ${stat.hours.kakao} + ${stat.hours.naver} + ${stat.hours.restored} |`,
     `| 대표메뉴 (카카오+네이버+복원) | ${stat.menus.kakao} + ${stat.menus.naver} + ${stat.menus.restored} |`, '',
     '## 게이트', '', '| 항목 | 결과 | 비고 |', '|---|---|---|',
