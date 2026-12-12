@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseRegion } from './lib/region.mjs';
+import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { readPlaces, readJson, writeJson, args } from './lib/places-io.mjs';
 
 const A = args();
@@ -32,28 +33,6 @@ const OUT = 'public/data/places.json';
 const REPORT_DIR = 'reports';
 
 const CATEGORIES = ['한식','술집','카페','구이','양식','디저트','일식','중식','국물','해산물','분식','면','기타','아시아'];
-
-// 시/도 축약·구표기를 현행 공식 명칭으로. 지역 필터 드롭다운이 중복되지 않게 하는 게 목적이다.
-const SIDO = {
-  '서울':'서울특별시','부산':'부산광역시','대구':'대구광역시','인천':'인천광역시',
-  '광주':'광주광역시','대전':'대전광역시','울산':'울산광역시',
-  '세종':'세종특별자치시','세종시':'세종특별자치시',
-  '경기':'경기도','강원':'강원특별자치도','강원도':'강원특별자치도',
-  '충북':'충청북도','충남':'충청남도',
-  '전북':'전북특별자치도','전라북도':'전북특별자치도','전남':'전라남도',
-  '경북':'경상북도','경남':'경상남도',
-  '제주':'제주특별자치도','제주도':'제주특별자치도',
-};
-const SIDO_FULL = new Set(Object.values(SIDO));
-
-function normalizeAddress(addr) {
-  if (!addr) return null;
-  const parts = String(addr).trim().replace(/\s+/g, ' ').split(' ');
-  const head = parts[0];
-  if (SIDO[head]) parts[0] = SIDO[head];
-  else if (!SIDO_FULL.has(head)) return null; // 시/도로 시작하지 않으면 지역 필터가 깨진다
-  return parts.join(' ');
-}
 
 function latest(re) {
   const f = fs.readdirSync(RAW_DIR).filter((n) => re.test(n)).sort();

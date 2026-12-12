@@ -9,7 +9,9 @@
 // 타입은 Node 24 가 그대로 벗겨 읽는다(별도 빌드 불필요).
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { parseRegion } from './lib/region.mjs';
+import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
 import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
 
@@ -75,6 +77,44 @@ it('읍·면·가도 동 자리로 인정한다', () => {
 it('지번 없이 도로명만 있으면 동을 비운다', () => {
   // 드롭다운에 "서방로159번길" 이 끼는 것보다 없는 편이 낫다.
   assert.equal(parseRegion('광주광역시 북구 서방로159번길 47').dong, '');
+});
+
+// ---------- 시/도 이름 ----------
+it('「전남광주」 새 주소를 시군구로 기존 광주광역시·전라남도에 나눠 넣는다', () => {
+  // 2026-12-11·12 동기화에서 「주소를 쓸 수 없음」으로 빠진 실제 세 곳(돌집·보광옥·대잎손만두).
+  assert.equal(normalizeAddress('전남광주 목포시 복만동 2-6'), '전라남도 목포시 복만동 2-6');
+  assert.equal(normalizeAddress('전남광주 동구 충장로5가 69-1'), '광주광역시 동구 충장로5가 69-1');
+  assert.equal(normalizeAddress('전남광주 담양군 담양읍 담주리 5-2'), '전라남도 담양군 담양읍 담주리 5-2');
+  // 정식 명칭으로 와도 같다.
+  assert.equal(normalizeAddress('전남광주특별시 광산구 월계동 1'), '광주광역시 광산구 월계동 1');
+  assert.deepEqual(parseRegion(normalizeAddress('전남광주 동구 충장로5가 69-1')), {
+    sido: '광주광역시', sigungu: '동구', dong: '충장로5가',
+  });
+});
+
+it('모르는 시군구·시/도가 아닌 머리는 추측하지 않는다', () => {
+  assert.equal(normalizeAddress('전남광주 없는구 어느동 1'), null);
+  assert.equal(normalizeAddress('서방로159번길 47'), null);
+  assert.equal(normalizeAddress(''), null);
+  // 기존 축약은 그대로 바꾼다.
+  assert.equal(normalizeAddress('전남 목포시 복만동 2-6'), '전라남도 목포시 복만동 2-6');
+  assert.equal(normalizeAddress('서울  강남구 역삼동 1'), '서울특별시 강남구 역삼동 1');
+  assert.equal(normalizeAddress('경기도 성남시 분당구 서현동 1'), '경기도 성남시 분당구 서현동 1');
+});
+
+it('바꾼 시/도는 지역 고르기에 이미 있는 이름이다(새 이름을 만들지 않는다)', () => {
+  for (const a of ['전남광주 목포시 1', '전남광주 북구 1', '광주 북구 1', '전남 여수시 1']) {
+    assert.ok(SIDO_FULL.has(normalizeAddress(a).split(' ')[0]), a);
+  }
+});
+
+it('enrich 와 build-places 가 같은 시/도 표를 쓴다', () => {
+  // 두 곳이 따로 표를 두면 한쪽만 통과하는 주소가 또 생긴다.
+  for (const f of ['enrich.mjs', 'build-places.mjs']) {
+    const src = fs.readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
+    assert.match(src, /from '\.\/lib\/sido\.mjs'/, f);
+    assert.doesNotMatch(src, /const SIDO(_HEAD|_FULL)?\s*=/, f);
+  }
 });
 
 // ---------- 영업시간 ----------
