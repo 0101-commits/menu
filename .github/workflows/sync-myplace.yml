@@ -2,6 +2,10 @@ name: 즐겨찾기 동기화
 
 # 주 1회 자동 수집 + 수동 실행. NAVER_COOKIE는 계정/IP에 따라 무효화될 수 있다.
 # 실패하면 실제 실패 단계를 한 이슈에 누적하고, 다음 성공에서 자동으로 닫는다.
+#
+# 쿠키 수집이 실패해도 매칭·평점은 기존 places.json 으로 계속 돈다. 예전에는 수집이 실패하면 뒤 단계가
+# 전부 건너뛰어져, 쿠키가 만료된 몇 주 동안 네이버 평점 순환 갱신까지 함께 멈췄다(2026-09~12).
+# 그 경우에도 실행은 끝에서 실패로 끝나 실패 이슈가 열린다(쿠키를 바꿔야 한다는 사실은 그대로 알린다).
 on:
   schedule:
     - cron: '0 20 * * 0' # 매주 월요일 05:00 KST
@@ -69,6 +73,7 @@ jobs:
 
       - name: 즐겨찾기 수집
         id: fetch
+        continue-on-error: true # 실패해도 매칭·평점은 돈다. 실행 결과는 맨 끝 「수집 실패 알리기」가 실패로 되돌린다.
         env:
           NAVER_COOKIE: ${{ secrets.NAVER_COOKIE }}
         shell: bash
@@ -83,12 +88,14 @@ jobs:
 
       - name: 신규 장소 보강
         id: enrich
+        if: steps.fetch.outcome == 'success'
         run: node scripts/enrich.mjs --only-new
 
       # places.json 을 먼저 만든다. match.mjs 는 places.json 을 읽으므로, 매칭을 먼저 돌리면
       # 이번에 새로 저장한 곳은 매칭 대상에 들지 못하고 카카오 ID 없이 남는다(12-11: 새 64곳 전부).
       - name: places.json 생성 + 게이트
         id: places
+        if: steps.fetch.outcome == 'success'
         run: node scripts/build-places.mjs
 
       - name: 외부 장소 ID 매칭
@@ -132,7 +139,13 @@ jobs:
       - name: 리포트 읽기
         id: report
         run: |
-          FILE=$(ls -t reports/diff-*.md | head -1)
+          FILE=$(ls -t reports/diff-*.md 2>/dev/null | head -1)
+          if [ -z "$FILE" ]; then
+            # 수집이 실패하면 장소 diff 리포트가 없다. 무엇을 했는지만 적는다.
+            mkdir -p reports
+            FILE=reports/diff-none.md
+            echo '즐겨찾기 수집이 실패해 장소 목록은 그대로입니다. 기존 목록으로 매칭·평점만 갱신했습니다.' > "$FILE"
+          fi
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
 
       - name: 요약에 변경 리포트 싣기
@@ -155,7 +168,11 @@ jobs:
             exit 0
           fi
           {
-            echo 'chore(data): 네이버 즐겨찾기 동기화 (자동)'
+            if [ "${{ steps.fetch.outcome }}" = "success" ]; then
+              echo 'chore(data): 네이버 즐겨찾기 동기화 (자동)'
+            else
+              echo 'chore(data): 평점·매칭 갱신 (자동 · 즐겨찾기 수집 실패, 기존 장소 목록 사용)'
+            fi
             echo
             cat "${{ steps.report.outputs.file }}"
           } > commit-msg.txt
@@ -180,6 +197,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run deploy.yml --ref main
+
+      # 수집 단계는 continue-on-error 라 그대로 두면 실행이 성공으로 끝나 실패 이슈가 안 열리고
+      # 「성공 시 실패 이슈 종료」가 쿠키 만료 이슈를 닫아 버린다. 데이터를 올린 뒤 실패로 되돌린다.
+      - name: 수집 실패 알리기
+        if: steps.fetch.outcome == 'failure'
+        env:
+          REASON: ${{ steps.fetch.outputs.reason }}
+        run: |
+          echo "::error title=즐겨찾기 수집 실패::${REASON:-로그를 확인하세요} — 매칭·평점은 기존 장소 목록으로 갱신했습니다."
+          exit 1
 
       - name: 실패 알림 이슈
         if: failure()

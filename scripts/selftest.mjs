@@ -647,7 +647,7 @@ function workflowSteps(file) {
     name: (block.match(/^      - name: (.*)$/m) ?? block.match(/^        name: (.*)$/m))?.[1] ?? '',
     id: block.match(/^        id: (\S+)$/m)?.[1] ?? '',
     if: block.match(/^        if: (.*)$/m)?.[1] ?? '',
-    continueOnError: /^        continue-on-error: true$/m.test(block),
+    continueOnError: /^        continue-on-error: true(\s+#.*)?$/m.test(block),
   }));
 }
 
@@ -682,6 +682,21 @@ it('sync-myplace.yml: id 가 있는 단계는 전부 실패 이슈 단계 목록
   assert.ok(issue && /toJSON\(steps\)/.test(issue.block) && /failureReport/.test(issue.block), '실패 이슈가 단계 전체를 failureReport 로 적지 않는다');
   assert.ok(steps.find((s) => s.id === 'fetch').block.includes('ci-report.mjs fetch-reason'), '수집 사유를 ci-report 로 가르지 않는다');
   for (const id of ['commit', 'deploy_wake']) assert.ok(ids.includes(id), `${id} 단계에 id 가 없다`);
+});
+
+it('sync-myplace.yml: 쿠키 수집이 실패해도 매칭·평점은 기존 장소 목록으로 돌고, 실행은 실패로 끝난다', () => {
+  const steps = workflowSteps('sync-myplace.yml');
+  const by = (id) => steps.find((s) => s.id === id);
+  assert.ok(by('fetch').continueOnError, '수집 단계가 실패하면 뒤 단계(평점)가 전부 건너뛰어진다');
+  for (const id of ['enrich', 'places']) assert.match(by(id).if, /steps\.fetch\.outcome == 'success'/, `${id} 는 새 수집분이 있을 때만`);
+  for (const id of ['match', 'places_merge', 'ratings', 'ratings_build', 'meta', 'verify', 'commit']) {
+    assert.ok(!/steps\.fetch/.test(by(id).if), `${id} 가 수집 성공에 묶여 있다`);
+  }
+  // 수집이 실패했으면 데이터를 올린 뒤 실행을 실패로 끝낸다 — 실패 이슈는 열리고 「성공 시 종료」는 안 돈다.
+  const gate = steps.find((s) => /steps\.fetch\.outcome == 'failure'/.test(s.if) && /exit 1/.test(s.block));
+  assert.ok(gate, '수집 실패를 실행 결과로 되돌리는 단계가 없다');
+  assert.ok(steps.indexOf(gate) > steps.indexOf(by('deploy_wake')), '실패 처리는 커밋·배포 깨우기 뒤에 와야 한다');
+  assert.ok(/ls -t reports\/diff-\*\.md 2>\/dev\/null/.test(by('report').block), '수집 실패로 diff 리포트가 없을 때 리포트 단계가 죽는다');
 });
 
 it('sync-myplace.yml · enrich.yml: push 는 몇 번 다시 시도한다', () => {
