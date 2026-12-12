@@ -15,6 +15,7 @@ import { DataPanel } from './components/DataPanel';
 import { TodayPickSheet } from './components/TodayPickSheet';
 import type { MapFocus } from './components/MapView';
 import { pickToday, type TodayPick } from './lib/today-pick';
+import { leadEmptyAction, type EmptyActionKey } from './lib/place-query';
 import { GOOGLE_ENABLED } from './lib/worker';
 import { readUrl } from './lib/url-state';
 import type { Place } from './types';
@@ -173,15 +174,18 @@ export default function App() {
     return undefined;
   })();
 
-  const emptyActions: { label: string; onClick: () => void }[] = [];
-  if (search.near && search.radius < 2000) emptyActions.push({ label: '반경 넓히기', onClick: search.widenRadius });
-  if (search.activeFilters) emptyActions.push({ label: '필터 초기화', onClick: search.resetFilters });
-  if (!search.near && search.scope === 'map') emptyActions.push({ label: '전체 목록 보기', onClick: () => search.setScope('all') });
-  if (search.textFilter.trim()) emptyActions.push({ label: '검색어 지우기', onClick: search.clearSearch });
-  if (search.near) emptyActions.push({
+  const actionList: { key: EmptyActionKey; label: string; onClick: () => void }[] = [];
+  if (search.near && search.radius < 2000) actionList.push({ key: 'widen', label: '반경 넓히기', onClick: search.widenRadius });
+  if (search.activeFilters) actionList.push({ key: 'reset', label: '필터 초기화', onClick: search.resetFilters });
+  if (!search.near && search.scope === 'map') actionList.push({ key: 'scope', label: '전체 목록 보기', onClick: () => search.setScope('all') });
+  if (search.textFilter.trim()) actionList.push({ key: 'clear', label: '검색어 지우기', onClick: search.clearSearch });
+  if (search.near) actionList.push({
+    key: 'all',
     label: '전체 목록 보기',
     onClick: () => { search.clearNear(); search.setScope('all'); },
   });
+  // 원인을 푸는 버튼을 맨 앞에 둔다(필터 때문이면 「필터 초기화」가 먼저).
+  const emptyActions = leadEmptyAction(actionList, search.emptyReason);
 
   const resetKey = [
     search.sort, search.textFilter, search.categories.join('|'), search.openOnly, search.minScore,

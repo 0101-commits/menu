@@ -182,8 +182,13 @@ export function useSearchState({
   const activeFilters = Boolean(
     categories.length || region.sido || region.sigungu || region.dong || openOnly || minScore != null || unvisitedOnly || againOnly || situations.length > 0,
   );
+  // 위치 검색 반경 안의 가게 수(필터 전). 0곳일 때 반경 탓인지 필터·검색어 탓인지 가른다.
+  const nearCount = useMemo(
+    () => (near ? scopedPlaces({ places, visiblePlaces, near, radius, scope }).length : 0),
+    [places, visiblePlaces, near, radius, scope],
+  );
   const emptyReason = diagnoseEmpty({
-    near: Boolean(near), activeFilters, mapScope: !near && scope === 'map', searchText: Boolean(textFilter.trim()),
+    near: Boolean(near), nearCount, activeFilters, mapScope: !near && scope === 'map', searchText: Boolean(textFilter.trim()),
   });
 
   const resetFilters = useCallback(() => {
