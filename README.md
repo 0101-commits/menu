@@ -44,8 +44,9 @@ npm run build
 앱은 시작할 때 `places.json` 을 받고, 목록이 뜬 뒤에 `ratings.json` 을 받아 합친다.
 평점 파일이 없어도 목록·지도·검색은 그대로 동작한다.
 
-`data/ratings-state.json` 은 공개하지 않는 운영 기록이다 — 평점 칸마다 마지막으로 받은 시각(`n` 네이버 ·
-`k` 카카오), 그 카카오 ID(`kid`), 카카오에서 사라짐 확인 횟수(`kg`). `build-ratings.mjs` 가 매번 다시 쓰고
+`data/ratings-state.json` 은 앱이 받지 않는 운영 기록이다 — 평점 칸마다 마지막으로 받은 시각(`n` 네이버 ·
+`k` 카카오), 그 카카오 ID(`kid`), 카카오에서 사라짐 확인 횟수(`kg`). `public/` 밖이라 배포되지는 않지만
+저장소가 공개라 누구나 볼 수 있다. 장소 ID 와 시각 말고는 넣지 않는다. `build-ratings.mjs` 가 매번 다시 쓰고
 `restore-ratings.mjs` 가 이걸로 수집 시각을 되살린다(raw/ 는 커밋하지 않으므로). 잃었으면 이력이 있는
 복제에서 `node scripts/bootstrap-ratings-state.mjs --force` 로 다시 만든다.
 사라짐을 띄워서 두 번 확인한 카카오 ID 는 다음 매칭(`match.mjs`)이 지우고 다시 찾는다 — 못 찾으면
