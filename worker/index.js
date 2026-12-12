@@ -13,7 +13,8 @@
 //   GET /google?ids={구글 place ID 콤마구분, 최대 60}
 //        KV 에 이미 있는 것만 돌려준다. 구글 API 를 절대 부르지 않는다(요금 0).
 //   GET /health
-//        배포본이 어느 커밋인지(commit · builtAt), 구글 키가 붙어 있는지만 알려준다. 키 값은 안 준다.
+//        배포본이 어느 커밋인지(commit · builtAt), 구글 키가 붙어 있는지, 구글 호출이 마지막으로
+//        성공·실패한 시각(googleOkAt · googleErrAt · googleError)을 알려준다. 키 값은 안 준다.
 //
 // 없어도 앱은 돈다. 앱은 이 Worker 가 없으면 발견 모드 평점과 구글 칸만 끈다.
 
@@ -130,6 +131,50 @@ async function overQuota(env, key, limit) {
 
 const googleLimit = (env) => Number(env.DAILY_GOOGLE_LIMIT ?? 30);
 
+// 구글 호출 결과를 남기는 한 곳. 예전에는 실패를 catch 가 그냥 삼키고 /health 는 키가 「있는지」만 답해,
+// 키가 거절돼(403) 갱신 성공이 0건인 것을 화면도 /health 도 알려 주지 않았다(2026-12).
+// 마지막 성공·실패 시각을 KV 한 키(stat:google)에 두고 /health 가 그대로 보여 준다.
+// 무료 put 한도(1,000/일)를 아끼려고, 결과 종류(성공·실패)가 바뀌었거나 같은 종류의 마지막 기록이
+// 한 시간 넘게 묵었을 때만 쓴다. 실패는 Workers 로그에도 남긴다(무료).
+export const GOOGLE_STAT_KEY = 'stat:google';
+const STAT_WRITE_MS = 3600_000;
+const _googleStat = { kind: '', at: 0 }; // 이 isolate 가 마지막으로 본 기록(KV 읽기를 줄인다)
+
+const _ms = (s) => Date.parse(s ?? '') || 0;
+
+async function noteGoogle(env, ok, error) {
+  if (!ok) console.warn(`google fetch failed: ${String(error ?? '')}`);
+  const now = Date.now();
+  const kind = ok ? 'ok' : 'err';
+  if (_googleStat.kind === kind && now - _googleStat.at < STAT_WRITE_MS) return;
+  try {
+    const prev = (await env.RATINGS.get(GOOGLE_STAT_KEY, 'json')) ?? {};
+    const lastKind = _ms(prev.okAt) >= _ms(prev.errAt) ? 'ok' : 'err';
+    const lastAt = Math.max(_ms(prev.okAt), _ms(prev.errAt));
+    if (lastKind === kind && now - lastAt < STAT_WRITE_MS) {
+      Object.assign(_googleStat, { kind, at: lastAt });
+      return;
+    }
+    const at = new Date(now).toISOString();
+    // 오류 문구는 상태 코드 수준만 온다(fetchGoogle 이 `HTTP 403` 꼴로 던진다). 키는 들어 있지 않다.
+    const next = ok ? { ...prev, okAt: at } : { ...prev, errAt: at, error: String(error ?? '').slice(0, 60) };
+    await env.RATINGS.put(GOOGLE_STAT_KEY, JSON.stringify(next));
+    Object.assign(_googleStat, { kind, at: now });
+  } catch (_) { /* 한도 초과 등 — 상태 기록 때문에 응답을 망치지 않는다 */ }
+}
+
+/** fetchGoogle 을 부르고 결과를 stat 에 남긴다. 실패면 null. */
+async function callGoogle(env, gid) {
+  try {
+    const r = await fetchGoogle(gid, env.GOOGLE_PLACES_KEY);
+    await noteGoogle(env, true);
+    return r;
+  } catch (e) {
+    await noteGoogle(env, false, e?.message ?? e);
+    return null;
+  }
+}
+
 async function collect(env, { n, k, g }) {
   const out = {};
   const jobs = [];
@@ -165,7 +210,7 @@ async function collect(env, { n, k, g }) {
         // 채워지지 않은 곳(새로 늘어난 가게 등)만 그때그때 받는다.
         // 온디맨드와 롤링 갱신이 같은 카운터를 나눠 쓴다.
         if (await overQuota(env, 'google', googleLimit(env))) return;
-        const r = await fetchGoogle(g, env.GOOGLE_PLACES_KEY).catch(() => null);
+        const r = await callGoogle(env, g);
         if (!r) return;
         // 폐업도 기록한다. 안 남기면 죽은 장소 하나에 매 방문마다 돈이 나간다.
         if (r.gone) { await putGoogle(env, g, { gone: true }); return; }
@@ -245,10 +290,15 @@ export default {
     }
 
     if (url.pathname === '/health') {
+      // 키가 「있다」와 「된다」는 다르다. 마지막 성공·실패 시각을 같이 준다(키 값은 절대 안 준다).
+      const g = env.GOOGLE_PLACES_KEY ? await env.RATINGS.get(GOOGLE_STAT_KEY, 'json').catch(() => null) : null;
       return json(
         {
           ok: true,
           google: Boolean(env.GOOGLE_PLACES_KEY), // 키가 붙었는지만. 값은 절대 안 준다.
+          googleOkAt: g?.okAt ?? '',
+          googleErrAt: g?.errAt ?? '',
+          googleError: g?.error ?? '',
           routes: ['/', '/google', '/health'],
           builtAt: env.DEPLOY_AT ?? '',
           commit: env.DEPLOY_SHA ?? '',
@@ -325,12 +375,9 @@ export default {
 async function refreshSome(env, gids) {
   for (const gid of gids) {
     if (await overQuota(env, 'google', googleLimit(env))) return;
-    try {
-      const r = await fetchGoogle(gid, env.GOOGLE_PLACES_KEY);
-      await putGoogle(env, gid, r.gone ? { gone: true } : r);
-    } catch {
-      // 실패한 건은 at 이 그대로라 다음에 볼 때 다시 대상이 된다.
-    }
+    // 실패한 건은 at 이 그대로라 다음에 볼 때 다시 대상이 된다. 실패 사실은 callGoogle 이 stat 에 남긴다.
+    const r = await callGoogle(env, gid);
+    if (r) await putGoogle(env, gid, r.gone ? { gone: true } : r).catch(() => {});
   }
 }
 
@@ -364,12 +411,13 @@ async function refreshOldest(env) {
   for (const t of targets) {
     // 온디맨드와 같은 카운터를 쓴다 — 갱신과 사용자가 하루 한도를 나눠 쓴다.
     if (await overQuota(env, 'google', googleLimit(env))) { quota = targets.length - ok - gone - failed; break; }
+    // 한 건이 죽어도 나머지는 계속한다. 실패한 건은 at 이 그대로라 내일 다시 앞에 선다.
+    const r = await callGoogle(env, t.gid);
+    if (!r) { failed++; continue; }
     try {
-      const r = await fetchGoogle(t.gid, env.GOOGLE_PLACES_KEY);
       await putGoogle(env, t.gid, r.gone ? { gone: true } : r);
       if (r.gone) gone++; else ok++;
     } catch {
-      // 한 건이 죽어도 나머지는 계속한다. 실패한 건은 at 이 그대로라 내일 다시 앞에 선다.
       failed++;
     }
   }

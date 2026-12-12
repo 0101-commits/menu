@@ -591,5 +591,50 @@ it('배포 스크립트는 커밋과 한국 날짜를 넣고 값에 콜론을 �
   assert.equal(deployVars({ sha: 'abc1234', dirty: true })[0], 'DEPLOY_SHA:abc1234-dirty');
 });
 
+it('Worker 는 구글 호출 성공·실패 시각을 남기고 /health 가 보여 준다(키 거절이 조용히 묻히지 않게)', async () => {
+  const kv = memKv();
+  const env = { ALLOWED_ORIGINS: ORIGIN, RATINGS: kv, GOOGLE_PLACES_KEY: 'test-key' };
+  const realFetch = globalThis.fetch;
+  const realCaches = globalThis.caches;
+  const realWarn = console.warn;
+  let status = 403;
+  globalThis.fetch = async () => new Response(status === 200 ? JSON.stringify({ rating: 4.2, userRatingCount: 10 }) : '{}', { status });
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  console.warn = () => {};
+  try {
+    const ctx = { waitUntil() {} };
+    const ask = (g) => workerMod.fetch(new Request(`https://w.example/?g=${g}`, { headers: { Origin: ORIGIN } }), env, ctx);
+    await ask('gidA');
+    let h = await health(env);
+    assert.equal(h.google, true);
+    assert.equal(h.googleOkAt, '');
+    assert.match(h.googleErrAt, /^\d{4}-\d\d-\d\dT/);
+    assert.equal(h.googleError, 'HTTP 403');
+    // 같은 실패가 이어지면 다시 쓰지 않는다(무료 put 한도).
+    const before = kv.m.get('stat:google');
+    let puts = 0;
+    const put = kv.put;
+    kv.put = async (k, v) => { if (k === 'stat:google') puts++; return put(k, v); };
+    await ask('gidB');
+    assert.equal(puts, 0);
+    assert.equal(kv.m.get('stat:google'), before);
+    // 성공하면 바로 남긴다. 실패 기록은 지우지 않는다(언제 마지막으로 실패했는지도 본다).
+    status = 200;
+    await ask('gidC');
+    h = await health(env);
+    assert.match(h.googleOkAt, /^\d{4}-/);
+    assert.equal(h.googleError, 'HTTP 403');
+    assert.equal(puts, 1);
+    // 키가 없으면 기록을 보여 주지 않는다.
+    const noKey = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: kv });
+    assert.equal(noKey.google, false);
+    assert.equal(noKey.googleOkAt, '');
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.caches = realCaches;
+    console.warn = realWarn;
+  }
+});
+
 await Promise.all(pending);
 console.log(`${passed}개 통과${process.exitCode ? ' · 실패 있음' : ''}`);
