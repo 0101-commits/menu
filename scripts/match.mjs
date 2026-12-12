@@ -26,7 +26,7 @@
 
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, sleep, args } from './lib/places-io.mjs';
-import { distanceM, judge } from './lib/match-rules.mjs';
+import { distanceM, judge, norm } from './lib/match-rules.mjs';
 import { googleAuthInfo } from './lib/ci-report.mjs';
 import { kakaoVanished, STATE_FILE } from './lib/ratings-state.mjs';
 
@@ -113,6 +113,16 @@ async function kakaoSearch(place) {
   return docs;
 }
 
+/**
+ * 후보 순위. 같은 high 라도 이름이 정확히 같은 후보가 접두로만 맞은 후보보다 앞선다.
+ * 같은 건물의 형제 가게(「아루히」와 「아루히 니와」)는 둘 다 high 라, 거리만으로 고르면 더 가까운
+ * 다른 가게가 붙었다(2026-12 외부 ID 중복 9묶음).
+ */
+function rankOf(place, candName, confidence) {
+  if (confidence !== 'high') return 2;
+  return norm(place.name) === norm(candName) ? 0 : 1;
+}
+
 function pickKakao(place, docs, { exclude } = {}) {
   let best = null;
   for (const d of docs) {
@@ -121,7 +131,7 @@ function pickKakao(place, docs, { exclude } = {}) {
     let confidence = judge(place, d.place_name, dist);
     if (!confidence && dist <= 30 && coarseOk(place, d)) confidence = 'medium';
     if (!confidence) continue;
-    const rank = confidence === 'high' ? 0 : 1;
+    const rank = rankOf(place, d.place_name, confidence);
     if (!best || rank < best.rank || (rank === best.rank && dist < best.dist)) {
       best = { id: String(d.id), confidence, dist, rank, name: d.place_name };
     }
@@ -205,7 +215,7 @@ function pickGoogle(place, docs) {
     const dist = distanceM(place.lat, place.lng, lat, lng);
     const confidence = judge(place, d.displayName?.text, dist);
     if (!confidence) continue;
-    const rank = confidence === 'high' ? 0 : 1;
+    const rank = rankOf(place, d.displayName?.text, confidence);
     if (!best || rank < best.rank || (rank === best.rank && dist < best.dist)) {
       best = { id: d.id, confidence, dist, rank, name: d.displayName?.text };
     }
@@ -331,6 +341,8 @@ for (const p of targets) {
       if (hit) {
         cur.googlePlaceId = hit.id;
         cur.googleConfidence = hit.confidence;
+        // 구글 쪽 이름. 같은 구글 ID 가 여러 가게에 붙었을 때 누구를 남길지 이걸로 정한다(build-places).
+        cur.googleName = hit.name;
         hit.confidence === 'high' ? stat.gHigh++ : stat.gMed++;
         delete cur.googleMiss;
       } else { cur.googleMiss = true; stat.gMiss++; }

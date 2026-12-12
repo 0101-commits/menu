@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import { parseRegion } from './lib/region.mjs';
 import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
-import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
+import { judge, norm, distanceM, nameMatch, verifyVerdict, sharedIdLosers } from './lib/match-rules.mjs';
 import { deployVars } from './deploy-worker.mjs';
 import { fetchReason, failureReport, SYNC_STAGES, googleAuthInfo, googleKeyIssue } from './lib/ci-report.mjs';
 import { spawnSync } from 'node:child_process';
@@ -1068,6 +1068,107 @@ it('match.mjs: 사라짐 확인이 한 번뿐이면 그대로 둔다', () => {
   try {
     const p = matchThenPlaces(dir, []);
     assert.equal(p.kakaoId, '1581592389');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- 외부 ID 하나 = 가게 하나 ----------
+it('한 외부 ID 를 여럿이 나눠 가지면 이름이 그 외부 이름과 정확히 같은 곳만 남긴다', () => {
+  const members = [{ key: 'a', name: '아루히' }, { key: 'b', name: '아루히 니와' }, { key: 'c', name: '아루히 모모' }];
+  assert.deepEqual([...sharedIdLosers(members, '아루히 니와')], ['a', 'c']);
+  // 외부 이름을 모르거나, 정확히 같은 곳이 없으면(접두·근접 규칙으로만 붙음) 모두 뗀다.
+  assert.deepEqual([...sharedIdLosers(members, null)], ['a', 'b', 'c']);
+  assert.deepEqual([...sharedIdLosers([{ key: 'a', name: '그러므로' }, { key: 'b', name: '그러므로part2' }], '그러므로 노형점')], ['a', 'b']);
+  // 같은 가게를 두 번 저장했으면(이름이 같음) 먼저 저장한 한 곳만 남긴다.
+  assert.deepEqual([...sharedIdLosers([{ key: 'a', name: '삼미미' }, { key: 'b', name: '삼미미 ' }], '삼미미')], ['b']);
+});
+
+const SHARED_BASE = { category: '일식', folder: '일식', mcidName: '일식', lat: 37.5, lng: 127,
+  address: '서울특별시 영등포구 여의도동 35-5', sido: '서울특별시', sigungu: '영등포구', dong: '여의도동' };
+const sharedPlace = (id, name, extra) => ({ ...SHARED_BASE, id, name, placeId: String(10 + id), naverUrl: `https://map.naver.com/v5/entry/place/${10 + id}`, ...extra });
+const dupIds = (places, field) => {
+  const ids = places.map((p) => p[field]).filter(Boolean);
+  return ids.length - new Set(ids).size;
+};
+
+it('build-places: 외부 ID 를 나눠 가진 곳은 정확히 같은 이름만 남기고, 중복 0 관문을 통과한다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [
+      sharedPlace(1, '아루히', { kakaoId: 'K1', matchConfidence: 'medium', googlePlaceId: 'G1' }),
+      sharedPlace(2, '아루히 니와', { kakaoId: 'K1', matchConfidence: 'high', googlePlaceId: 'G1' }),
+      sharedPlace(3, '아루히 모모', { googlePlaceId: 'G1' }),
+      sharedPlace(4, '그러므로', { kakaoId: 'K2', matchConfidence: 'medium' }),
+      sharedPlace(5, '그러므로part2', { kakaoId: 'K2', matchConfidence: 'medium' }),
+      sharedPlace(6, '홀로', { kakaoId: 'K3', matchConfidence: 'high', googlePlaceId: 'G3' }),
+    ],
+    // 이번 매칭이 K1 의 카카오 이름을 남겼다. K2 · G1 은 이름을 모른다.
+    'raw/match.json': { 12: { name: '아루히 니와', kakaoId: 'K1', kakaoName: '아루히 니와', confidence: 'high' } },
+  });
+  try {
+    const r = runIn(dir, './build-places.mjs', ['--from-existing', '--no-report']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = Object.fromEntries(readIn(dir, 'public/data/places.json').map((p) => [p.name, p]));
+    assert.equal(out['아루히 니와'].kakaoId, 'K1');
+    assert.equal(out['아루히 니와'].matchConfidence, 'high');
+    assert.equal(out['아루히'].kakaoId, undefined, '다른 가게의 카카오 ID 가 남았다');
+    assert.equal(out['아루히'].matchConfidence, undefined);
+    for (const n of ['아루히', '아루히 니와', '아루히 모모']) assert.equal(out[n].googlePlaceId, undefined, `${n}: 이름을 모르는 공유 구글 ID 가 남았다`);
+    for (const n of ['그러므로', '그러므로part2']) assert.equal(out[n].kakaoId, undefined);
+    assert.equal(out['홀로'].kakaoId, 'K3');
+    assert.equal(out['홀로'].googlePlaceId, 'G3');
+    assert.match(r.stdout, /PASS {2}카카오 ID 중복 0/);
+    assert.match(r.stdout, /PASS {2}구글 ID 중복 0/);
+    assert.match(r.stdout, /여러 가게가 나눠 가진 외부 ID 3건/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('build-places: 지금 places.json 으로 다시 만들어도 외부 ID 중복이 0 이다', () => {
+  // 2026-12-12 공개본에는 카카오 3쌍 · 구글 6묶음이 있었다. 다음 동기화의 places.json 이 이렇게 나온다.
+  const real = JSON.parse(fs.readFileSync(new URL('../public/data/places.json', import.meta.url), 'utf8'));
+  const dir = tempWith({ 'public/data/places.json': real });
+  try {
+    const r = runIn(dir, './build-places.mjs', ['--from-existing', '--no-report']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = readIn(dir, 'public/data/places.json');
+    assert.equal(out.length, real.length);
+    assert.equal(dupIds(out, 'kakaoId'), 0);
+    assert.equal(dupIds(out, 'googlePlaceId'), 0);
+    // 중복이 아니던 곳의 외부 ID 는 그대로다.
+    const before = new Map(real.map((p) => [p.placeId, p]));
+    const count = (places, field) => new Map(places.filter((p) => p[field]).reduce((m, p) => m.set(p[field], (m.get(p[field]) ?? 0) + 1), new Map()));
+    for (const field of ['kakaoId', 'googlePlaceId']) {
+      const n = count(real, field);
+      for (const p of out) {
+        const was = before.get(p.placeId)[field];
+        if (was && n.get(was) === 1) assert.equal(p[field], was, `${p.name} 의 ${field} 가 바뀌었다`);
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 같은 high 면 이름이 정확히 같은 후보가 더 가까운 접두 후보보다 앞선다', () => {
+  const place = { ...SHARED_BASE, id: 1, name: '아루히', placeId: '11', naverUrl: 'https://map.naver.com/v5/entry/place/11' };
+  const dir = tempWith({ 'public/data/places.json': [place] });
+  try {
+    const p = matchThenPlaces(dir, [
+      { id: 'K1', place_name: '아루히 니와', x: '127', y: '37.5', category_name: '음식점 > 일식' }, // 0m · 접두
+      { id: 'K9', place_name: '아루히', x: '127', y: '37.5003', category_name: '음식점 > 일식' }, // 약 33m · 정확히 같음
+    ]);
+    assert.equal(p.kakaoId, 'K9');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 구글 ID 를 붙일 때 구글 쪽 이름을 남긴다(나눠 가진 ID 를 가를 때 쓴다)', () => {
+  const place = { ...SHARED_BASE, id: 1, name: '아루히', placeId: '11', naverUrl: 'https://map.naver.com/v5/entry/place/11' };
+  const dir = tempWith({ 'public/data/places.json': [place] });
+  try {
+    const stub = `globalThis.fetch = async (url) => String(url).includes('googleapis')
+      ? new Response(JSON.stringify({ places: [{ id: 'G9', displayName: { text: '아루히' }, location: { latitude: 37.5, longitude: 127 } }] }), { status: 200 })
+      : new Response(JSON.stringify({ documents: [] }), { status: 200 });`;
+    const r = runIn(dir, './match.mjs', ['--delay=0'], { stub, env: { KAKAO_REST_KEY: 'test', GOOGLE_PLACES_KEY: 'test' } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const m = readIn(dir, 'raw/match.json')[11];
+    assert.equal(m.googlePlaceId, 'G9');
+    assert.equal(m.googleName, '아루히');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
