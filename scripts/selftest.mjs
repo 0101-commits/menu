@@ -15,7 +15,11 @@ import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
 import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
 import { deployVars } from './deploy-worker.mjs';
-import { fetchReason, failureReport, SYNC_STAGES } from './lib/ci-report.mjs';
+import { fetchReason, failureReport, SYNC_STAGES, googleAuthInfo, googleKeyIssue } from './lib/ci-report.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
 import workerMod from '../worker/index.js';
 
 // src/lib 의 .ts 를 그대로 읽는다. Node 22.18+ 부터 타입을 벗겨 실행한다.
@@ -703,6 +707,59 @@ it('sync-myplace.yml · enrich.yml: push 는 몇 번 다시 시도한다', () =>
   for (const file of ['sync-myplace.yml', 'enrich.yml']) {
     const commit = workflowSteps(file).find((s) => s.id === 'commit');
     assert.match(commit.block, /for i in 1 2 3/, `${file} 커밋 단계에 push 재시도가 없다`);
+  }
+});
+
+it('구글 키 거절은 상태 파일로 남고 이슈 본문에는 공개해도 되는 것만 들어간다', () => {
+  // 실제 403 본문 꼴. message 의 프로젝트 번호는 공개 이슈에 옮기지 않는다.
+  const body = JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'Requests from project 123456789 are blocked.',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_SERVICE_BLOCKED' }] } });
+  assert.deepEqual(googleAuthInfo(403, body), { http: 403, status: 'PERMISSION_DENIED', reason: 'API_KEY_SERVICE_BLOCKED' });
+  assert.deepEqual(googleAuthInfo(401, 'not json'), { http: 401, status: '', reason: '' });
+  const open = googleKeyIssue({ state: 'auth-error', http: 403, status: 'PERMISSION_DENIED', reason: 'API_KEY_SERVICE_BLOCKED' });
+  assert.equal(open.action, 'open');
+  assert.match(open.body, /HTTP 403 · PERMISSION_DENIED · API_KEY_SERVICE_BLOCKED/);
+  assert.ok(!/123456789/.test(open.body + open.title));
+  assert.equal(googleKeyIssue({ state: 'ok' }).action, 'close');
+  for (const st of [null, { state: 'unchecked' }, { state: 'no-key' }]) assert.equal(googleKeyIssue(st).action, 'none');
+});
+
+it('match.mjs 는 구글 호출 결과를 raw/google-status.json 에 남긴다(거절 = auth-error, 성공 = ok)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matpin-match-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'public/data'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'public/data/places.json'), JSON.stringify([
+      { id: 1, name: '시험식당', category: '한식', placeId: '111', lat: 37.5, lng: 127.0, address: '서울특별시 중구 명동 1' },
+    ]));
+    const stub = path.join(dir, 'stub.mjs');
+    fs.writeFileSync(stub, `globalThis.fetch = async () => process.env.STUB_STATUS === '200'
+      ? new Response(JSON.stringify({ places: [] }), { status: 200 })
+      : new Response(JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'project 123456789', details: [{ reason: 'API_KEY_SERVICE_BLOCKED' }] } }), { status: 403 });`);
+    const run = (status) => spawnSync(process.execPath, ['--import', pathToFileURL(stub).href,
+      fileURLToPath(new URL('./match.mjs', import.meta.url)), '--source=google', '--delay=0'],
+    { cwd: dir, env: { ...process.env, GOOGLE_PLACES_KEY: 'test-key', KAKAO_REST_KEY: '', STUB_STATUS: status }, encoding: 'utf8' });
+    const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'raw/google-status.json'), 'utf8'));
+    let r = run('403');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(read(), { state: 'auth-error', http: 403, status: 'PERMISSION_DENIED', reason: 'API_KEY_SERVICE_BLOCKED' });
+    fs.rmSync(path.join(dir, 'raw/match.json')); // 못 찾음 표시 없이 다시 부르게
+    r = run('200');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(read(), { state: 'ok' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('구글 키 거절 이슈는 동기화·보강 두 워크플로가 매칭 뒤에 열고 닫는다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const steps = workflowSteps(file);
+    const match = steps.findIndex((s) => s.id === 'match');
+    const issue = steps.findIndex((s) => /google-status\.json/.test(s.block) && /googleKeyIssue/.test(s.block));
+    assert.ok(match >= 0 && issue > match, `${file}: 매칭 뒤 구글 키 이슈 단계가 없다`);
+    assert.ok(steps[issue].continueOnError, `${file}: 이슈 단계가 실패해도 데이터 커밋은 돌아야 한다`);
+    const text = fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
+    assert.match(text, /^  issues: write(\s+#.*)?$/m, `${file}: 이슈를 열 권한이 없다`);
   }
 });
 

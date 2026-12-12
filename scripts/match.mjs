@@ -27,6 +27,7 @@
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, sleep, args } from './lib/places-io.mjs';
 import { distanceM, judge } from './lib/match-rules.mjs';
+import { googleAuthInfo } from './lib/ci-report.mjs';
 
 const OUT = 'raw/match.json';
 const A = args();
@@ -41,6 +42,13 @@ let kakaoOff = ''; // 카카오가 연속으로 실패하면 이번 실행은 �
 let kakaoErrRun = 0;
 const KAKAO_ERR_STOP = 10;
 let googleOff = ''; // GOOGLE_AUTH 사유. 한 번 막히면 이번 실행은 구글을 더 부르지 않는다
+let googleAuth = null; // 거절 정보(공개해도 되는 것만) — raw/google-status.json 으로 남긴다
+let googleOk = false; // 이번 실행에서 구글 호출이 한 번이라도 성공했는지
+
+// 워크플로가 이 파일로 「구글 키」 이슈를 열고 닫는다(scripts/lib/ci-report.mjs googleKeyIssue).
+// raw/ 는 보강 워크플로가 캐시에서 되살리므로, 지난 실행 것이 남아 있지 않게 먼저 지운다.
+const GOOGLE_STATUS = 'raw/google-status.json';
+fs.rmSync(GOOGLE_STATUS, { force: true });
 
 const KAKAO_KEY = process.env.KAKAO_REST_KEY;
 const GOOGLE_KEY = process.env.GOOGLE_PLACES_KEY;
@@ -145,7 +153,10 @@ async function googleQuery(textQuery, place) {
   });
   // 403 사유(API 미사용·키 제한·결제 중지)는 본문에만 있다. 본문에 키는 들어 있지 않다.
   if (res.status === 401 || res.status === 403) {
-    throw new Error(`GOOGLE_AUTH: API 키·결제 설정을 확인하세요 — HTTP ${res.status} ${(await res.text()).slice(0, 400)}`);
+    const text = await res.text();
+    const e = new Error(`GOOGLE_AUTH: API 키·결제 설정을 확인하세요 — HTTP ${res.status} ${text.slice(0, 400)}`);
+    e.googleAuth = googleAuthInfo(res.status, text);
+    throw e;
   }
   if (res.status === 429) throw new Error('RATE_LIMIT');
   if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
@@ -289,11 +300,13 @@ for (const p of targets) {
       // 구글 하나 때문에 월간 보강(영업시간·메뉴·평점)이 통째로 멈추던 것(2026-10-01).
       if (!String(e.message).startsWith('GOOGLE_AUTH')) throw e;
       googleOff = String(e.message).replace(/\s+/g, ' ');
+      googleAuth = e.googleAuth ?? { http: 0, status: '', reason: '' };
       console.log(`::warning title=구글 매칭 중단::${googleOff}`);
       return null;
     });
     if (docs?.__error) { stat.gErr++; }
     else if (docs) {
+      googleOk = true;
       const hit = pickGoogle(p, docs);
       if (!hit) debugCandidates('google', p, docs, (d) => (d.location ? [d.location.latitude, d.location.longitude] : null));
       if (hit) {
@@ -314,6 +327,9 @@ for (const p of targets) {
 }
 
 writeJson(OUT, store);
+// 구글 키 상태. 이번 실행에서 구글을 부르지 않았으면(대상 없음·키 없음) 판단하지 않는다.
+writeJson(GOOGLE_STATUS, googleAuth ? { state: 'auth-error', ...googleAuth }
+  : googleOk ? { state: 'ok' } : { state: wantGoogle ? 'unchecked' : 'no-key' });
 
 const total = places.length;
 const kRate = ((stat.kHigh + stat.kMed) / (targets.length || 1)) * 100;

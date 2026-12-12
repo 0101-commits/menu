@@ -71,6 +71,7 @@ on:
 permissions:
   contents: write
   actions: write # 데이터 커밋 뒤 배포 워크플로를 직접 깨우기 위해
+  issues: write # 구글 키가 거절되면 이슈를 연다
 
 # 두 번 겹쳐 돌면 서로의 raw/ 를 덮어쓴다.
 concurrency:
@@ -103,6 +104,7 @@ jobs:
 
       # 카카오 장소 ID 매칭. 구글 키는 없으면 그 소스만 건너뛴다.
       - name: 장소 ID 매칭
+        id: match
         env:
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
           GOOGLE_PLACES_KEY: ${{ secrets.GOOGLE_PLACES_KEY }}
@@ -110,6 +112,36 @@ jobs:
         run: |
           [[ -z "$LIMIT" || "$LIMIT" =~ ^[0-9]+$ ]] || { echo 'limit 는 숫자만'; exit 1; }
           node scripts/match.mjs ${{ inputs.match_source == 'kakao' && '--source=kakao' || '' }} ${LIMIT:+--limit=$LIMIT} ${{ inputs.retry_miss && '--retry-miss' || '' }} ${{ inputs.debug && '--debug' || '' }}
+
+      # 구글 키가 거절되면 경고 한 줄로 끝내지 않고 이슈를 연다. 다시 성공하면 닫는다.
+      # 판단은 match.mjs 가 남긴 raw/google-status.json 과 scripts/lib/ci-report.mjs 한 곳.
+      - name: 구글 키 상태 이슈
+        if: ${{ always() && steps.match.outcome != 'skipped' }}
+        continue-on-error: true # 이슈를 못 열어도 데이터 커밋은 돈다
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        with:
+          script: |
+            const fs = require('fs');
+            const file = 'raw/google-status.json';
+            const status = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+            const { googleKeyIssue } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ci-report.mjs`);
+            const plan = googleKeyIssue(status);
+            core.info(`구글 키 상태: ${status?.state ?? '기록 없음'} → ${plan.action}`);
+            if (plan.action === 'none') return;
+            const { owner, repo } = context.repo;
+            const url = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const { data: open } = await github.rest.issues.listForRepo({ owner, repo, state: 'open', labels: 'google-key', per_page: 10 });
+            if (plan.action === 'open') {
+              const body = `${plan.body}\n\n- 로그: ${url}`;
+              if (open.length) await github.rest.issues.createComment({ owner, repo, issue_number: open[0].number, body });
+              else await github.rest.issues.create({ owner, repo, title: plan.title, body, labels: ['google-key'] });
+              core.warning(plan.title);
+              return;
+            }
+            for (const issue of open) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `${plan.comment}\n\n${url}` });
+              await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'completed' });
+            }
 
       # 매칭 결과를 places.json 에 반영한다(kakaoId 필드).
       - name: places.json 갱신 + 게이트
