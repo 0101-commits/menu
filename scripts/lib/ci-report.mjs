@@ -13,6 +13,9 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const CODE_ERROR = /\b(ReferenceError|TypeError|SyntaxError|RangeError)\b/;
+// 연결 단계의 실패. Node 의 fetch 는 이것을 「TypeError: fetch failed」로 던지므로 코드 결함보다 먼저 본다
+// (이름만 보고 코드 오류로 적으면 네트워크가 흔들린 날의 실패가 「코드를 고쳐야 합니다」가 된다).
+const NETWORK_ERROR = /TypeError: fetch failed|TimeoutError|UND_ERR_|ECONNRESET|ECONNREFUSED|ETIMEDOUT|ENOTFOUND|EAI_AGAIN/;
 
 /** 즐겨찾기 수집(fetch-myplace.mjs) 로그와 종료 코드로 실패 사유 한 줄. 성공이면 빈 문자열. */
 export function fetchReason(log, code) {
@@ -20,6 +23,7 @@ export function fetchReason(log, code) {
   const text = String(log ?? '');
   if (text.includes('LOGIN_REQUIRED')) return 'NAVER_COOKIE 만료 또는 Actions IP 무효';
   if (text.includes('NAVER_COOKIE 가 없습니다')) return 'NAVER_COOKIE secret 누락';
+  if (NETWORK_ERROR.test(text)) return '네이버 연결 실패(네트워크) — 시간을 두고 다시 실행하세요';
   // 네이버가 아니라 우리 코드가 죽은 것. 쿠키를 바꿔도 안 낫는다.
   if (CODE_ERROR.test(text)) return '코드 오류(스크립트 결함) — 로그의 오류 줄을 보고 코드를 고쳐야 합니다';
   if (/RATE_LIMIT|HTTP 429/.test(text)) return '네이버 요청 한도 초과 — 시간을 두고 다시 실행하세요';

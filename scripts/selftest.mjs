@@ -664,6 +664,18 @@ it('즐겨찾기 수집 실패 사유는 로그 표식으로 가른다(코드 �
   assert.match(fetchReason('Error: HTTP 429 — /api', 1), /한도 초과/);
   assert.equal(fetchReason('Error: HTTP 500 — /api', 1), '네이버 API 수집 오류');
   assert.equal(fetchReason('LOGIN_REQUIRED', 0), '');
+  // Node 의 fetch 는 연결이 끊기면 「TypeError: fetch failed」를 던진다. 이름은 TypeError 지만 코드 결함이 아니라
+  // 네트워크 실패다 — 「코드를 고쳐야 합니다」로 적으면 원인이 또 바뀐다.
+  const netLog = [
+    'TypeError: fetch failed',
+    '    at node:internal/deps/undici/undici:13510:13',
+    "  [cause]: ConnectTimeoutError: Connect Timeout Error (attempted address: pages.map.naver.com:443, timeout: 10000ms) { code: 'UND_ERR_CONNECT_TIMEOUT' }",
+  ].join('\n');
+  assert.match(fetchReason(netLog, 1), /^네이버 연결 실패/);
+  assert.match(fetchReason('TypeError: fetch failed\n  [cause]: Error: getaddrinfo EAI_AGAIN pages.map.naver.com', 1), /^네이버 연결 실패/);
+  assert.match(fetchReason('TimeoutError: The operation was aborted due to timeout', 1), /^네이버 연결 실패/);
+  // 진짜 코드 결함 TypeError 는 그대로 코드 오류다.
+  assert.match(fetchReason("TypeError: Cannot read properties of undefined (reading 'folders')", 1), /^코드 오류/);
 });
 
 it('실패 이슈는 실패한 단계를 전부 이름으로 적는다(커밋·배포 깨우기 포함)', () => {
