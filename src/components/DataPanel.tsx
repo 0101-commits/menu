@@ -202,7 +202,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
               {health === 'loading' ? '평점 조회 기능 확인 중' : health === 'error' ? (
                 <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 조회 기능 연결 안 됨</>
               ) : (
-                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨 · 구글 {health.google ? '사용 가능' : '설정 안 됨'} · {health.builtAt}</>
+                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨 · 구글 {health.google ? '사용 가능' : '설정 안 됨'}</>
               )}
             </p>
           </section>

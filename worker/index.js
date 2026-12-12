@@ -13,7 +13,7 @@
 //   GET /google?ids={구글 place ID 콤마구분, 최대 60}
 //        KV 에 이미 있는 것만 돌려준다. 구글 API 를 절대 부르지 않는다(요금 0).
 //   GET /health
-//        배포본이 어느 버전인지, 구글 키가 붙어 있는지만 알려준다. 키 값은 안 준다.
+//        배포본이 어느 커밋인지(commit · builtAt), 구글 키가 붙어 있는지만 알려준다. 키 값은 안 준다.
 //
 // 없어도 앱은 돈다. 앱은 이 Worker 가 없으면 발견 모드 평점과 구글 칸만 끈다.
 
@@ -23,8 +23,10 @@ const DAY = 86400;
 const TTL = 30 * DAY; // 네이버·카카오 합성 캐시(r:). 구글 값은 여기 해당 없음.
 const GONE_TTL = 90 * DAY; // 폐업 표시. 영구로 두면 일시적 404 한 번에 영영 안 뜬다.
 
-// 배포 시점 표식. /health 가 "지금 떠 있는 게 이 코드인가" 에 답하는 유일한 근거다.
-const BUILT_AT = '2026-09-21';
+// 배포본 표식은 코드에 박지 않는다. 손으로 고치는 상수(옛 BUILT_AT = '2026-09-21')는 그 뒤 배포에서
+// 아무도 안 바꿔 /health 가 배포본을 가리지 못했다. `npm run worker:deploy`(scripts/deploy-worker.mjs)가
+// 배포 때 --var DEPLOY_SHA(git 짧은 커밋)·DEPLOY_AT(배포 날짜)를 넣는다. 비어 있으면 그 스크립트를 거치지
+// 않은 배포다.
 
 const IDS_MAX = 60; // 한 요청에 물을 수 있는 구글 place ID 수
 const KV_CONCURRENCY = 20; // 동시에 여는 KV 읽기 수
@@ -248,7 +250,7 @@ export default {
           ok: true,
           google: Boolean(env.GOOGLE_PLACES_KEY), // 키가 붙었는지만. 값은 절대 안 준다.
           routes: ['/', '/google', '/health'],
-          builtAt: BUILT_AT,
+          builtAt: env.DEPLOY_AT ?? '',
           commit: env.DEPLOY_SHA ?? '',
         },
         200,

@@ -14,6 +14,8 @@ import { parseRegion } from './lib/region.mjs';
 import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
 import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
+import { deployVars } from './deploy-worker.mjs';
+import workerMod from '../worker/index.js';
 
 // src/lib 의 .ts 를 그대로 읽는다. Node 22.18+ 부터 타입을 벗겨 실행한다.
 // 그보다 낮으면 ERR_UNKNOWN_FILE_EXTENSION 만 뜨고 원인이 안 보인다.
@@ -37,13 +39,19 @@ const { readUrl, toSearch } = await import('../src/lib/url-state.ts');
 const { groupOf, colorOf } = await import('../src/lib/categories.ts');
 
 let passed = 0;
+const pending = [];
+const fail = (name, e) => {
+  console.error(`FAIL  ${name}\n      ${e.message}`);
+  process.exitCode = 1;
+};
 const it = (name, fn) => {
   try {
-    fn();
+    const r = fn();
+    // async 검사는 끝에서 한꺼번에 기다린다.
+    if (r && typeof r.then === 'function') { pending.push(r.then(() => { passed++; }, (e) => fail(name, e))); return; }
     passed++;
   } catch (e) {
-    console.error(`FAIL  ${name}\n      ${e.message}`);
-    process.exitCode = 1;
+    fail(name, e);
   }
 };
 
@@ -547,4 +555,41 @@ it('카카오: 영업상태가 Y 가 아니면 폐업 표시', () => {
   assert.equal(parseKakao({ summary: { status: 'C' } }).closed, true);
 });
 
+// ---------- 평점 Worker ----------
+// 메모리 KV. list/metadata 는 쓰지 않는 경로만 검사한다.
+function memKv(init = {}) {
+  const m = new Map(Object.entries(init).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  return {
+    m,
+    async get(k, type) { const v = m.get(k); return v == null ? null : type === 'json' ? JSON.parse(v) : v; },
+    async put(k, v) { m.set(k, v); },
+  };
+}
+const ORIGIN = 'http://localhost:5173';
+const health = async (env) => {
+  const ctx = { waitUntil() {} };
+  const res = await workerMod.fetch(new Request('https://w.example/health', { headers: { Origin: ORIGIN } }), env, ctx);
+  return res.json();
+};
+
+it('Worker /health 의 배포본 표식은 배포 때 넣은 값이다(코드에 박은 날짜가 아니다)', async () => {
+  const body = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: memKv(), DEPLOY_SHA: 'abc1234', DEPLOY_AT: '2026-12-12' });
+  assert.equal(body.commit, 'abc1234');
+  assert.equal(body.builtAt, '2026-12-12');
+  // 표식 없이 올렸으면 비어 있다 — 지어낸 날짜를 내보내지 않는다.
+  const bare = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: memKv() });
+  assert.equal(bare.commit, '');
+  assert.equal(bare.builtAt, '');
+  const src = fs.readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
+  assert.ok(!/^\s*const BUILT_AT\s*=/m.test(src), 'worker/index.js 에 손으로 박은 BUILT_AT 이 있다');
+});
+
+it('배포 스크립트는 커밋과 한국 날짜를 넣고 값에 콜론을 넣지 않는다', () => {
+  const vars = deployVars({ sha: 'abc1234', dirty: false, now: new Date('2026-12-11T16:30:00Z') });
+  assert.deepEqual(vars, ['DEPLOY_SHA:abc1234', 'DEPLOY_AT:2026-12-12']); // UTC 16:30 = 한국 12-12 01:30
+  for (const v of vars) assert.equal(v.split(':').length, 2, v);
+  assert.equal(deployVars({ sha: 'abc1234', dirty: true })[0], 'DEPLOY_SHA:abc1234-dirty');
+});
+
+await Promise.all(pending);
 console.log(`${passed}개 통과${process.exitCode ? ' · 실패 있음' : ''}`);

@@ -94,7 +94,9 @@ export interface WorkerHealth {
   ok: boolean;
   google: boolean;
   routes: string[];
+  /** 배포한 날짜(배포 스크립트가 넣는다). 평점 기준일이 아니므로 화면에 날짜로 보이지 않는다. */
   builtAt: string;
+  /** 배포한 git 커밋(짧은 형식). 비어 있으면 배포 스크립트를 거치지 않은 배포다. */
   commit: string;
 }
 

@@ -116,19 +116,20 @@ node scripts/build-places.mjs --from-existing   # 새 수집 없이 필드만 �
 `CLOUDFLARE_API_TOKEN` 이 없고, 실행될 수 없는 워크플로는 부채이므로 만들지 않았다.
 
 ```bash
-cd worker && npx wrangler deploy
+npm run worker:deploy        # = cd worker && wrangler deploy + 배포본 표식(커밋·날짜)
 curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
 ```
 
-`/health` 의 `builtAt` 이 `worker/index.js` 의 `BUILT_AT` 과 다르면 옛 배포본이 떠 있는 것이다
-(구글 칸이 안 뜨던 원인이 매번 이것이었다). 처음 세팅은
+`/health` 의 `commit` 이 `git rev-parse --short HEAD` 와 다르거나 비어 있으면 옛 배포본(또는 표식 없이 올린
+배포본)이 떠 있는 것이다(구글 칸이 안 뜨던 원인이 매번 이것이었다). `wrangler deploy` 를 직접 부르면
+표식이 비므로 `npm run worker:deploy` 로 올린다. 처음 세팅은
 [`worker/wrangler.toml`](worker/wrangler.toml) 머리말 주석.
 
 | 라우트 | 하는 일 |
 |---|---|
 | `GET /?n=&k=&g=` | 한 곳을 그때그때 조회. 캐시에 없으면 실제로 부른다 |
 | `GET /google?ids=a,b,c` | 이미 받아 둔 구글 값만 돌려준다. **구글 API 를 안 부른다(요금 0).** 한 번에 60개, 키는 구글 place ID |
-| `GET /health` | 배포본 표식·구글 키 유무. 키 값은 안 준다 |
+| `GET /health` | 배포본 표식(커밋·날짜)·구글 키 유무. 키 값은 안 준다 |
 
 #### 구글 평점을 채우고 굴리는 법
 
