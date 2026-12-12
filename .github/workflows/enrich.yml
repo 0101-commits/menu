@@ -181,10 +181,17 @@ jobs:
           fi
           git commit -m 'data: 카카오·구글 매칭·평점 보강 (자동)'
           # 돌리는 사이에 main 이 움직였을 수 있다. 그대로 push 하면 한 시간 작업이
-          # 마지막 줄에서 헛수고가 된다.
-          git pull --rebase origin main
-          git push
-          echo 'pushed=true' >> "$GITHUB_OUTPUT"
+          # 마지막 줄에서 헛수고가 된다. 한 번 실패로 버리지 않고 몇 번 다시 받아 민다.
+          for i in 1 2 3; do
+            if git pull --rebase origin main && git push; then
+              echo 'pushed=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "push 실패 ${i}/3 — 잠시 뒤 다시 시도"
+            sleep $((i * 15))
+          done
+          exit 1
 
       # GITHUB_TOKEN 으로 민 푸시는 다른 워크플로를 깨우지 않는다(재귀 방지 정책).
       # 그래서 데이터만 올라가고 사이트는 옛 데이터를 계속 서빙한다. 직접 부른다.

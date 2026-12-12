@@ -15,6 +15,7 @@ import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
 import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
 import { deployVars } from './deploy-worker.mjs';
+import { fetchReason, failureReport, SYNC_STAGES } from './lib/ci-report.mjs';
 import workerMod from '../worker/index.js';
 
 // src/lib 의 .ts 를 그대로 읽는다. Node 22.18+ 부터 타입을 벗겨 실행한다.
@@ -633,6 +634,60 @@ it('Worker 는 구글 호출 성공·실패 시각을 남기고 /health 가 보�
     globalThis.fetch = realFetch;
     globalThis.caches = realCaches;
     console.warn = realWarn;
+  }
+});
+
+// ---------- CI(동기화 워크플로) ----------
+// 워크플로 YAML 을 단계 덩어리로 자른다. 들여쓰기가 일정한(steps 6칸) 이 저장소 파일 전용이다.
+function workflowSteps(file) {
+  const text = fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
+  const body = text.slice(text.indexOf('    steps:'));
+  return body.split(/\n(?=      - )/).slice(1).map((block) => ({
+    block,
+    name: (block.match(/^      - name: (.*)$/m) ?? block.match(/^        name: (.*)$/m))?.[1] ?? '',
+    id: block.match(/^        id: (\S+)$/m)?.[1] ?? '',
+    if: block.match(/^        if: (.*)$/m)?.[1] ?? '',
+    continueOnError: /^        continue-on-error: true$/m.test(block),
+  }));
+}
+
+it('즐겨찾기 수집 실패 사유는 로그 표식으로 가른다(코드 결함을 네이버 탓으로 적지 않는다)', () => {
+  assert.equal(fetchReason('Error: LOGIN_REQUIRED: NAVER_COOKIE 가 만료됐거나', 1), 'NAVER_COOKIE 만료 또는 Actions IP 무효');
+  assert.equal(fetchReason('NAVER_COOKIE 가 없습니다. .env 에 넣거나', 1), 'NAVER_COOKIE secret 누락');
+  // 2026-12-11 실행 48802410242 의 실제 오류 줄
+  assert.match(fetchReason("ReferenceError: Cannot access 'unavailable' before initialization", 1), /^코드 오류/);
+  assert.match(fetchReason('Error: HTTP 429 — /api', 1), /한도 초과/);
+  assert.equal(fetchReason('Error: HTTP 500 — /api', 1), '네이버 API 수집 오류');
+  assert.equal(fetchReason('LOGIN_REQUIRED', 0), '');
+});
+
+it('실패 이슈는 실패한 단계를 전부 이름으로 적는다(커밋·배포 깨우기 포함)', () => {
+  const body = failureReport({
+    fetch: { outcome: 'failure', outputs: { reason: 'NAVER_COOKIE 만료 또는 Actions IP 무효' } },
+    ratings: { outcome: 'success', outputs: {} },
+    deploy_wake: { outcome: 'failure', outputs: {} },
+  }, { runId: 1, url: 'https://x/runs/1' });
+  assert.match(body, /\*\*즐겨찾기 수집\*\* — NAVER_COOKIE 만료/);
+  assert.match(body, /\*\*배포 깨우기\*\*/);
+  assert.match(body, /기존 장소 목록으로 계속 갱신/);
+  assert.ok(!body.includes('알 수 없는'), body);
+  assert.match(failureReport({ commit: { outcome: 'failure' } }, { runId: 2, url: 'u' }), /\*\*커밋\*\*/);
+});
+
+it('sync-myplace.yml: id 가 있는 단계는 전부 실패 이슈 단계 목록에 있고, 이슈는 단계 전체를 넘겨받는다', () => {
+  const steps = workflowSteps('sync-myplace.yml');
+  const ids = steps.map((s) => s.id).filter(Boolean);
+  for (const id of ids) assert.ok(SYNC_STAGES[id], `SYNC_STAGES 에 「${id}」 단계가 없다(실패하면 이슈에 이름이 안 적힌다)`);
+  const issue = steps.find((s) => s.name === '실패 알림 이슈');
+  assert.ok(issue && /toJSON\(steps\)/.test(issue.block) && /failureReport/.test(issue.block), '실패 이슈가 단계 전체를 failureReport 로 적지 않는다');
+  assert.ok(steps.find((s) => s.id === 'fetch').block.includes('ci-report.mjs fetch-reason'), '수집 사유를 ci-report 로 가르지 않는다');
+  for (const id of ['commit', 'deploy_wake']) assert.ok(ids.includes(id), `${id} 단계에 id 가 없다`);
+});
+
+it('sync-myplace.yml · enrich.yml: push 는 몇 번 다시 시도한다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const commit = workflowSteps(file).find((s) => s.id === 'commit');
+    assert.match(commit.block, /for i in 1 2 3/, `${file} 커밋 단계에 push 재시도가 없다`);
   }
 });
 

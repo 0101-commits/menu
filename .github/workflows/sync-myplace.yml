@@ -76,10 +76,9 @@ jobs:
           set +e
           node scripts/fetch-myplace.mjs 2>&1 | tee fetch.log
           code=${PIPESTATUS[0]}
-          if grep -q 'LOGIN_REQUIRED' fetch.log; then echo 'reason=NAVER_COOKIE 만료 또는 Actions IP 무효' >> "$GITHUB_OUTPUT";
-          elif grep -q 'NAVER_COOKIE 가 없습니다' fetch.log; then echo 'reason=NAVER_COOKIE secret 누락' >> "$GITHUB_OUTPUT";
-          elif [ "$code" -ne 0 ]; then echo 'reason=네이버 API 수집 오류' >> "$GITHUB_OUTPUT";
-          fi
+          # 사유는 종료 코드가 아니라 로그 표식으로 가른다(쿠키 · 한도 · 코드 결함). 규칙은 scripts/lib/ci-report.mjs 한 곳.
+          reason=$(node scripts/lib/ci-report.mjs fetch-reason fetch.log "$code")
+          [ -n "$reason" ] && echo "reason=$reason" >> "$GITHUB_OUTPUT"
           exit "$code"
 
       - name: 신규 장소 보강
@@ -135,11 +134,6 @@ jobs:
         run: |
           FILE=$(ls -t reports/diff-*.md | head -1)
           echo "file=$FILE" >> "$GITHUB_OUTPUT"
-          {
-            echo 'body<<PR_BODY_EOF'
-            cat "$FILE"
-            echo 'PR_BODY_EOF'
-          } >> "$GITHUB_OUTPUT"
 
       - name: 요약에 변경 리포트 싣기
         run: |
@@ -167,12 +161,21 @@ jobs:
           } > commit-msg.txt
           git commit -F commit-msg.txt
           rm commit-msg.txt
-          git pull --rebase origin main
-          git push
-          echo 'pushed=true' >> "$GITHUB_OUTPUT"
+          # 돌리는 사이 main 이 움직였으면 받아서 다시 민다. 한 번 실패로 한 시간 작업을 버리지 않는다.
+          for i in 1 2 3; do
+            if git pull --rebase origin main && git push; then
+              echo 'pushed=true' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            git rebase --abort 2>/dev/null || true
+            echo "push 실패 ${i}/3 — 잠시 뒤 다시 시도"
+            sleep $((i * 15))
+          done
+          exit 1
 
       # GITHUB_TOKEN 으로 민 푸시는 다른 워크플로를 깨우지 않는다. 직접 부른다.
       - name: 배포 깨우기
+        id: deploy_wake
         if: steps.commit.outputs.pushed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -182,39 +185,24 @@ jobs:
         if: failure()
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         env:
-          FETCH_REASON: ${{ steps.fetch.outputs.reason }}
-          FETCH_OUTCOME: ${{ steps.fetch.outcome }}
-          ENRICH_OUTCOME: ${{ steps.enrich.outcome }}
-          MATCH_OUTCOME: ${{ steps.match.outcome }}
-          PLACES_OUTCOME: ${{ steps.places.outcome }}
-          PLACES_MERGE_OUTCOME: ${{ steps.places_merge.outcome }}
-          RATINGS_OUTCOME: ${{ steps.ratings.outcome }}
-          RATINGS_BUILD_OUTCOME: ${{ steps.ratings_build.outcome }}
-          META_OUTCOME: ${{ steps.meta.outcome }}
-          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+          # 단계 전체(id → outcome · outputs). 실패한 단계를 전부 이름으로 적는다 — 단계 목록은 ci-report.mjs.
+          STEPS_JSON: ${{ toJSON(steps) }}
         with:
           script: |
-            const outcomes = [
-              ['즐겨찾기 수집', process.env.FETCH_OUTCOME, process.env.FETCH_REASON],
-              ['신규 장소 보강', process.env.ENRICH_OUTCOME, '보강 스크립트·입력 경로 또는 네트워크 오류'],
-              ['places 게이트', process.env.PLACES_OUTCOME, '장소 데이터 축소·중복·정규화 게이트 실패'],
-              ['외부 장소 ID 매칭', process.env.MATCH_OUTCOME, '카카오·구글 매칭 오류'],
-              ['매칭 결과 반영', process.env.PLACES_MERGE_OUTCOME, '매칭을 합친 뒤 places 게이트 실패'],
-              ['평점 수집', process.env.RATINGS_OUTCOME, '평점 소스 조회 오류'],
-              ['ratings 게이트', process.env.RATINGS_BUILD_OUTCOME, '평점 데이터 축소·파싱 게이트 실패'],
-              ['메타데이터', process.env.META_OUTCOME, 'meta.json 생성 게이트 실패'],
-              ['검증', process.env.VERIFY_OUTCOME, '테스트·타입·빌드 실패'],
-            ];
-            const failed = outcomes.find(([, outcome]) => outcome === 'failure');
-            const stage = failed?.[0] ?? '알 수 없는 단계';
-            const reason = failed?.[2] || 'Actions 로그를 확인하세요.';
+            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            let body;
+            try {
+              const { failureReport } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/lib/ci-report.mjs`);
+              body = failureReport(JSON.parse(process.env.STEPS_JSON || '{}'), { runId: context.runId, url });
+            } catch (e) {
+              // 체크아웃 전 실패 등으로 모듈을 못 읽어도 이슈는 연다.
+              body = [`실행 ${context.runId} 실패`, '', `- 실패 단계: **준비 단계** — ${e.message}`, `- 로그: ${url}`].join('\n');
+            }
             const title = '즐겨찾기 동기화 실패';
             const { data: open } = await github.rest.issues.listForRepo({
               owner: context.repo.owner, repo: context.repo.repo,
               state: 'open', labels: 'sync-failure', per_page: 10,
             });
-            const url = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const body = [`실행 ${context.runId} 실패`, '', `- 실패 단계: **${stage}**`, `- 진단: ${reason}`, `- 로그: ${url}`].join('\n');
             if (open.length) {
               await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: open[0].number, body });
             } else {
