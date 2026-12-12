@@ -14,7 +14,7 @@
     "match": "node scripts/match.mjs",
     "ratings": "node scripts/ratings.mjs",
     "build:data": "node scripts/build-places.mjs --from-existing && node scripts/build-ratings.mjs && npm run build:meta",
-    "sync": "npm run sync:fetch && npm run sync:enrich && npm run match && node scripts/build-places.mjs && npm run ratings && node scripts/build-ratings.mjs && npm run build:meta && npm run test && npm run typecheck",
+    "sync": "npm run sync:fetch && npm run sync:enrich && node scripts/build-places.mjs && npm run match && node scripts/build-places.mjs --from-existing --no-report && npm run ratings && node scripts/build-ratings.mjs && npm run build:meta && npm run test && npm run typecheck",
     "test": "npm run test:rules && npm run test:unit",
     "test:rules": "node scripts/selftest.mjs",
     "test:unit": "vitest run",

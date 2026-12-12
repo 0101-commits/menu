@@ -14,13 +14,19 @@ const fetchedNow = validIso((await readOr('raw/myplace-fetched-at.txt'))?.trim()
 const previous = JSON.parse((await readOr('public/data/meta.json')) ?? 'null');
 const fetchedBefore = validIso(previous?.myplaceFetchedAt);
 const myplaceFetchedAt = [fetchedNow, fetchedBefore].filter(Boolean).sort().at(-1) ?? null;
+// 평점 갱신 시각도 같은 방식이다. ratings.mjs 가 실제로 받았을 때만 raw 기록을 남긴다.
+// 이전 meta 에 ratingsAt 이 없으면(12-11 전) 그때는 생성 시각이 곧 평점 시각이었다.
+// 보강은 raw/ 를 캐시에서 되살리므로 지난 실행의 기록이 남아 있을 수 있다 — 그래서 더 늦은 쪽을 쓴다.
+const ratingsNow = validIso((await readOr('raw/ratings-collected-at.txt'))?.trim());
+const ratingsBefore = validIso(previous?.ratingsAt ?? previous?.generatedAt);
+const ratingsAt = [ratingsNow, ratingsBefore].filter(Boolean).sort().at(-1) ?? null;
 const generatedAt = new Date().toISOString();
 
 const meta = {
   version: 1,
   generatedAt,
   ...(myplaceFetchedAt ? { myplaceFetchedAt } : {}),
-  ratingsAt: generatedAt,
+  ...(ratingsAt ? { ratingsAt } : {}),
   places: {
     total: places.length,
     withKakaoId: places.filter((place) => Boolean(place.kakaoId)).length,

@@ -86,6 +86,12 @@ jobs:
         id: enrich
         run: node scripts/enrich.mjs --only-new
 
+      # places.json 을 먼저 만든다. match.mjs 는 places.json 을 읽으므로, 매칭을 먼저 돌리면
+      # 이번에 새로 저장한 곳은 매칭 대상에 들지 못하고 카카오 ID 없이 남는다(12-11: 새 64곳 전부).
+      - name: places.json 생성 + 게이트
+        id: places
+        run: node scripts/build-places.mjs
+
       - name: 외부 장소 ID 매칭
         id: match
         if: ${{ !inputs.quick }}
@@ -94,16 +100,20 @@ jobs:
           GOOGLE_PLACES_KEY: ${{ secrets.GOOGLE_PLACES_KEY }}
         run: node scripts/match.mjs
 
-      - name: places.json 생성 + 게이트
-        id: places
-        run: node scripts/build-places.mjs
+      # 매칭 결과(raw/match.json)를 places.json 에 합친다. 리포트는 위 단계 것을 그대로 쓴다.
+      - name: 매칭 결과 반영
+        id: places_merge
+        if: ${{ !inputs.quick }}
+        run: node scripts/build-places.mjs --from-existing --no-report
 
-      - name: 평점 수집 (주간 1/4)
+      - name: 평점 수집 (주간 1/4 + 새로 저장한 곳)
         id: ratings
         run: |
           node scripts/restore-ratings.mjs
           if [ "${{ inputs.quick }}" = "true" ]; then echo '빠른 반영: 평점 수집 건너뜀'; exit 0; fi
-          node scripts/ratings.mjs --force --shard=$(( ($(date +%V) % 4) + 1 ))/4
+          # 10# : 08·09주를 bash 가 8진수로 읽어 단계가 죽지 않게 한다.
+          node scripts/ratings.mjs --force --shard=$(( (10#$(date +%V) % 4) + 1 ))/4
+          node scripts/ratings.mjs --missing=entry
 
       - name: ratings.json 생성 + 게이트
         id: ratings_build
@@ -177,6 +187,7 @@ jobs:
           ENRICH_OUTCOME: ${{ steps.enrich.outcome }}
           MATCH_OUTCOME: ${{ steps.match.outcome }}
           PLACES_OUTCOME: ${{ steps.places.outcome }}
+          PLACES_MERGE_OUTCOME: ${{ steps.places_merge.outcome }}
           RATINGS_OUTCOME: ${{ steps.ratings.outcome }}
           RATINGS_BUILD_OUTCOME: ${{ steps.ratings_build.outcome }}
           META_OUTCOME: ${{ steps.meta.outcome }}
@@ -186,8 +197,9 @@ jobs:
             const outcomes = [
               ['즐겨찾기 수집', process.env.FETCH_OUTCOME, process.env.FETCH_REASON],
               ['신규 장소 보강', process.env.ENRICH_OUTCOME, '보강 스크립트·입력 경로 또는 네트워크 오류'],
-              ['외부 장소 ID 매칭', process.env.MATCH_OUTCOME, '카카오·구글 매칭 오류'],
               ['places 게이트', process.env.PLACES_OUTCOME, '장소 데이터 축소·중복·정규화 게이트 실패'],
+              ['외부 장소 ID 매칭', process.env.MATCH_OUTCOME, '카카오·구글 매칭 오류'],
+              ['매칭 결과 반영', process.env.PLACES_MERGE_OUTCOME, '매칭을 합친 뒤 places 게이트 실패'],
               ['평점 수집', process.env.RATINGS_OUTCOME, '평점 소스 조회 오류'],
               ['ratings 게이트', process.env.RATINGS_BUILD_OUTCOME, '평점 데이터 축소·파싱 게이트 실패'],
               ['메타데이터', process.env.META_OUTCOME, 'meta.json 생성 게이트 실패'],

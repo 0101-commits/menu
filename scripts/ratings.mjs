@@ -19,6 +19,7 @@
 //   node scripts/ratings.mjs --refresh=30         30일보다 오래된 것도 다시 받기
 //   node scripts/ratings.mjs --force              --refresh 무시하고 전량 재수집
 //   node scripts/ratings.mjs --missing=hours      영업시간이 비어 있는 곳만 (재수집 주기 무시)
+//   node scripts/ratings.mjs --missing=entry      평점 기록이 아예 없는 곳만 (새로 저장한 곳)
 
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, sleep, args } from './lib/places-io.mjs';
@@ -77,7 +78,9 @@ const lacks = (sid) => {
   if (MISSING === 'hours') return !e?.hours?.length;
   if (MISSING === 'menus') return !e?.menus?.length;
   if (MISSING === 'score') return !(e?.naver?.score ?? e?.kakao?.score);
-  throw new Error(`--missing 값이 이상합니다: ${MISSING} (hours | menus | score)`);
+  // 새로 저장한 곳. 주간 샤드에만 맡기면 그 주에 1/4 만 받고 나머지는 최대 4주 뒤에 받는다(2026-12-12).
+  if (MISSING === 'entry') return !e;
+  throw new Error(`--missing 값이 이상합니다: ${MISSING} (hours | menus | score | entry)`);
 };
 
 let targets = places.filter((p) => {
@@ -145,6 +148,13 @@ for (const p of targets) {
 flush();
 console.log(`\n완료 → ${OUT}`);
 console.log(JSON.stringify(stat));
+
+// 실제로 받은 게 있을 때만 남긴다. build-meta 가 이 시각으로 「평점 갱신일」을 쓴다.
+// 평점을 건너뛴 실행(동기화 빠른 반영, 보강 skip_ratings)이 갱신일을 그날로 덮던 것(2026-12-11).
+if (stat.naverOk + stat.naverNull + stat.kakaoOk > 0) {
+  fs.mkdirSync('raw', { recursive: true });
+  fs.writeFileSync('raw/ratings-collected-at.txt', `${new Date().toISOString()}\n`);
+}
 
 fs.mkdirSync('reports', { recursive: true });
 fs.writeFileSync(

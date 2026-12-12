@@ -206,7 +206,9 @@ async function withRetry(fn, label) {
     try {
       return await fn();
     } catch (e) {
-      const msg = String(e.message ?? e);
+      // fetch 가 연결 단계에서 죽으면 message 는 「fetch failed」 하나뿐이고 진짜 이유는 cause 에 있다.
+      const cause = e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : '';
+      const msg = String(e.message ?? e) + cause;
       if (msg.startsWith('KAKAO_AUTH') || msg.startsWith('GOOGLE_AUTH')) throw e; // 재시도해도 안 된다
       if (i === 3) return { __error: msg };
       await sleep(msg.includes('RATE_LIMIT') ? 20000 * (i + 1) : 1000 * (i + 1));
@@ -256,7 +258,8 @@ for (const p of targets) {
   if (SOURCE !== 'google' && !kakaoOff && (A.recheck || !matchedK(p, cur))) {
     const docs = await withRetry(() => kakaoSearch(p), 'kakao');
     if (docs.__error) {
-      stat.kErr++;
+      // 처음 몇 건은 이유를 남긴다. 12-11 에는 오류 건수만 찍혀 원인을 알 수 없었다.
+      if (++stat.kErr <= 3) console.log(`::warning title=카카오 오류 ${stat.kErr}::${p.name} — ${docs.__error}`);
       // 한 곳에 재시도까지 최대 2분이 든다. 615곳이 모두 실패하면 동기화가 제한 시간(3시간)을 넘긴다(2026-12-11).
       if (++kakaoErrRun >= KAKAO_ERR_STOP) {
         kakaoOff = docs.__error;

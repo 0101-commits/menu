@@ -15,6 +15,9 @@
 //   node scripts/build-places.mjs --dry        파일을 쓰지 않고 게이트만
 //   node scripts/build-places.mjs --from-existing
 //       새 수집 없이 현재 places 를 다시 처리한다. 필드가 추가됐을 때 쓴다.
+//   node scripts/build-places.mjs --from-existing --no-report
+//       리포트를 쓰지 않는다. 동기화가 매칭 결과만 다시 합칠 때 쓴다 — 같은 날짜 리포트를
+//       「추가 0건」으로 덮어 그날 새로 저장한 곳 목록이 커밋 본문에서 사라지던 것을 막는다.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -200,7 +203,8 @@ const byCat = {};
 for (const p of final) byCat[p.category] = (byCat[p.category] ?? 0) + 1;
 const diffField = (k) => updated.filter((u) => u.diffs.includes(k));
 
-fs.writeFileSync(path.join(REPORT_DIR, `diff-${stamp}.md`), [
+const writeReport = A['no-report'] ? () => {} : (file, text) => fs.writeFileSync(file, text);
+writeReport(path.join(REPORT_DIR, `diff-${stamp}.md`), [
   `# places 동기화 리포트 — ${stamp}`, '',
   `수집: \`${rawFile}\``, '',
   '## 요약', '', '| | 건수 |', '|---|---:|',
@@ -229,7 +233,7 @@ fs.writeFileSync(path.join(REPORT_DIR, `diff-${stamp}.md`), [
   `### 주소를 쓸 수 없음 (${problems.noAddress.length})`, '',
   ...problems.noAddress.map((p) => `- ${p.name} — \`${p.raw ?? '(없음)'}\``), '',
 ].join('\n'));
-console.log(`리포트 → ${REPORT_DIR}/diff-${stamp}.md`);
+console.log(A['no-report'] ? '리포트 생략(--no-report)' : `리포트 → ${REPORT_DIR}/diff-${stamp}.md`);
 
 // ---------- 출력 ----------
 if (failed.length) { console.error(`\n게이트 ${failed.length}건 실패 — places.json 을 쓰지 않았습니다.`); process.exit(1); }
