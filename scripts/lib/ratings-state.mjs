@@ -22,8 +22,13 @@ const GONE_GAP_MS = 12 * 3600 * 1000;
  *
  * extra 는 성공 칸에만 붙는 값(카카오 칸의 id — 어느 카카오 ID 로 받은 값인지).
  * 사라짐은 goneCount 로 확인 횟수를 센다. 12시간 넘게 띄운 확인만 한 번으로 친다.
+ *
+ * 직전 칸이 다른 카카오 ID 로 받은 것이면 없는 것으로 본다. 옛 ID 의 사라짐 횟수를 새 ID 에 이어 세면
+ * 다시 매칭한 새 ID 가 한 번의 404 로 지워지고, 실패 때 옛 ID 의 값(다른 가게)을 직전 값으로 남기게 된다.
  */
-export function settle(prev, r, now, extra = {}) {
+export function settle(prevIn, r, now, extra = {}) {
+  const otherId = extra.id != null && prevIn?.id != null && String(prevIn.id) !== String(extra.id);
+  const prev = otherId ? undefined : prevIn;
   const failed = Boolean(r?.error || r?.parseError);
   if (!failed) {
     const next = { ...r, ...extra, at: now };
@@ -192,4 +197,16 @@ export function stateFromHistory(versions, places) {
     if (Object.keys(o).length) out[p.placeId] = o;
   }
   return out;
+}
+
+/** 카카오 사라짐(404)을 몇 번 확인하면 매칭을 지우는가. 한 번의 일시 404 로 지우지 않는다. */
+export const KAKAO_GONE_CLEAR = 2;
+
+/**
+ * 이 장소의 카카오 ID 가 카카오에서 사라졌다고 볼 수 있는가(상태 파일의 kg = 띄운 확인 횟수).
+ * 예전에는 사라진 가게의 kakaoId 가 그대로 남아 다시 매칭되지 않았다(12곳, 2026-12).
+ */
+export function kakaoVanished(st, place) {
+  if (!place?.kakaoId || (st?.kg ?? 0) < KAKAO_GONE_CLEAR) return false;
+  return String(st.kid ?? place.kakaoId) === String(place.kakaoId);
 }

@@ -48,6 +48,8 @@ npm run build
 `k` 카카오), 그 카카오 ID(`kid`), 카카오에서 사라짐 확인 횟수(`kg`). `build-ratings.mjs` 가 매번 다시 쓰고
 `restore-ratings.mjs` 가 이걸로 수집 시각을 되살린다(raw/ 는 커밋하지 않으므로). 잃었으면 이력이 있는
 복제에서 `node scripts/bootstrap-ratings-state.mjs --force` 로 다시 만든다.
+사라짐을 띄워서 두 번 확인한 카카오 ID 는 다음 매칭(`match.mjs`)이 지우고 다시 찾는다 — 못 찾으면
+`places.json` 에서도 빠진다(한 번의 일시 404 로는 지우지 않는다).
 
 ### 전체 파이프라인
 

@@ -17,7 +17,7 @@ import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-ru
 import { deployVars } from './deploy-worker.mjs';
 import { fetchReason, failureReport, SYNC_STAGES, googleAuthInfo, googleKeyIssue } from './lib/ci-report.mjs';
 import { spawnSync } from 'node:child_process';
-import { settle, missingWants, restore, stateFromRaw, serializeState, stateFromHistory, STATE_FILE } from './lib/ratings-state.mjs';
+import { settle, missingWants, restore, stateFromRaw, serializeState, stateFromHistory, STATE_FILE, kakaoVanished } from './lib/ratings-state.mjs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -797,6 +797,21 @@ it('카카오에서 사라짐(gone)은 정상 관측이고, 하루 이상 띄운
   assert.equal(settle(g1, { error: 'HTTP 500' }, '2026-12-08T00:00:00.000Z').gone, true);
 });
 
+it('카카오 ID 가 바뀌면 옛 ID 의 사라짐 횟수를 이어 세지 않는다(새 ID 를 한 번의 404 로 지우지 않게)', () => {
+  // 옛 ID 15 가 두 번 사라져 지워진 뒤 새 ID 16 으로 다시 붙은 곳. 16 의 첫 404 는 첫 번째 확인이다.
+  const old = { gone: true, goneCount: 2, id: '15', at: '2026-12-01T00:00:00.000Z' };
+  const g = settle(old, { gone: true }, '2026-12-08T00:00:00.000Z', { id: '16' });
+  assert.equal(g.goneCount, 1);
+  assert.equal(g.id, '16');
+  // 새 ID 로 받다 실패하면 옛 ID 의 칸을 직전 값으로 남기지 않는다(다른 가게 값이다).
+  const prevOk = { score: 4.1, count: 3, id: '15', at: '2026-12-01T00:00:00.000Z' };
+  const failed = settle(prevOk, { error: 'HTTP 500' }, '2026-12-08T00:00:00.000Z', { id: '16' });
+  assert.equal(failed.score, undefined);
+  assert.equal(failed.error, 'HTTP 500');
+  // 같은 ID 면 예전처럼 이어 센다.
+  assert.equal(settle(old, { gone: true }, '2026-12-08T00:00:00.000Z', { id: '15' }).goneCount, 3);
+});
+
 it('--missing 은 네이버 칸 없음·카카오 칸 없음도 고른다(샤드를 몇 주 기다리지 않게)', () => {
   const place = { placeId: '1', kakaoId: '9' };
   assert.deepEqual(missingWants(['naver'], { kakao: { score: 4 } }, place), { naver: true, kakao: false });
@@ -983,6 +998,77 @@ it('동기화·보강 워크플로는 상태 파일을 데이터와 같이 커�
     const commit = workflowSteps(file).find((s) => s.id === 'commit');
     assert.match(commit.block, /git add [^\n]*data\/ratings-state\.json/, `${file}: 상태 파일을 커밋하지 않는다`);
   }
+});
+
+// ---------- 카카오에서 사라진 가게 ----------
+it('카카오 사라짐을 두 번(띄워서) 확인한 ID 만 지울 대상이다', () => {
+  const place = { placeId: '1', kakaoId: '15' };
+  assert.equal(kakaoVanished({ kg: 2, kid: '15' }, place), true);
+  assert.equal(kakaoVanished({ kg: 1, kid: '15' }, place), false, '한 번의 404 로 지우지 않는다');
+  assert.equal(kakaoVanished({ kg: 3, kid: '99' }, place), false, '다른 ID 의 사라짐이다');
+  assert.equal(kakaoVanished({ kg: 2, kid: '15' }, { placeId: '1' }), false);
+  assert.equal(kakaoVanished(undefined, place), false);
+});
+
+const KAKAO_PLACE = { id: 1, name: '카페히토', category: '카페', folder: '카페', mcidName: '카페', placeId: '1', lat: 37.5, lng: 127,
+  address: '서울특별시 중구 명동 1', sido: '서울특별시', sigungu: '중구', dong: '명동', naverUrl: 'https://map.naver.com/v5/entry/place/1',
+  kakaoId: '1581592389', matchConfidence: 'high' };
+const kakaoStub = (docs) => `globalThis.fetch = async () => new Response(JSON.stringify({ documents: ${JSON.stringify(docs)} }), { status: 200 });`;
+const matchThenPlaces = (dir, docs) => {
+  let r = runIn(dir, './match.mjs', ['--source=kakao', '--delay=0'], { stub: kakaoStub(docs), env: { KAKAO_REST_KEY: 'test' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = runIn(dir, './build-places.mjs', ['--from-existing', '--no-report']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return readIn(dir, 'public/data/places.json')[0];
+};
+
+it('match.mjs: 카카오에서 두 번 사라진 ID 는 지우고 다시 찾는다(못 찾으면 places.json 에서도 빠진다)', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 2 } },
+  });
+  try {
+    // 같은 ID 가 검색에 나와도 다시 붙이지 않는다(가게 상세가 두 번 404 였다).
+    const p = matchThenPlaces(dir, [{ id: '1581592389', place_name: '카페히토', x: '127', y: '37.5', category_name: '음식점 > 카페' }]);
+    assert.equal(p.kakaoId, undefined, '사라진 카카오 ID 가 places.json 에 남았다');
+    assert.equal(p.matchConfidence, undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 사라진 ID 대신 새 카카오 가게를 찾으면 그 ID 로 바꾼다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 2 } },
+  });
+  try {
+    const p = matchThenPlaces(dir, [{ id: '2222', place_name: '카페히토', x: '127', y: '37.5', category_name: '음식점 > 카페' }]);
+    assert.equal(p.kakaoId, '2222');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 보강 캐시에 예전에 지운 다른 ID 표시가 남아 있어도 지금 사라진 ID 를 지운다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 2 } },
+    // 몇 달 전에 지운 옛 ID 777 의 표시와, 그 뒤 붙은 지금 ID 가 같이 남은 보강 캐시.
+    'raw/match.json': { 1: { name: '카페히토', kakaoCleared: '777', kakaoId: '1581592389', confidence: 'high' } },
+  });
+  try {
+    const p = matchThenPlaces(dir, [{ id: '1581592389', place_name: '카페히토', x: '127', y: '37.5', category_name: '음식점 > 카페' }]);
+    assert.equal(p.kakaoId, undefined, '사라진 카카오 ID 가 다시 붙었다');
+    assert.equal(readIn(dir, 'raw/match.json')[1].kakaoCleared, '1581592389');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 사라짐 확인이 한 번뿐이면 그대로 둔다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 1 } },
+  });
+  try {
+    const p = matchThenPlaces(dir, []);
+    assert.equal(p.kakaoId, '1581592389');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 await Promise.all(pending);

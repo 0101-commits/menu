@@ -7,6 +7,7 @@
 //                                        즐겨찾기 API 의 주소는 도로명이라 지역 필터에 못 쓴다.
 //   sido/sigungu/dong                  ← address 에서 파싱 (scripts/lib/region.mjs)
 //   kakaoId, googlePlaceId             ← raw/match.json (scripts/match.mjs), 없으면 기존 값 유지
+//                                        (match.mjs 가 지운 표시 kakaoCleared 가 있으면 기존 값도 뺀다)
 //
 // 머지 키는 네이버 place ID(sid). 기존 id 연번은 유지하고 신규만 max+1 부터 잇는다.
 //
@@ -105,6 +106,10 @@ for (const b of base) {
 
   const m = match[b.sid] ?? {};
   const region = parseRegion(address);
+  // match.mjs 가 일부러 지운 ID(카카오에서 사라진 가게)는 기존 값으로 되살리지 않는다.
+  // 「새 결과가 없으면 기존 값 유지」 규칙만 있으면 지운 것을 표현할 방법이 없다.
+  const cleared = (id, old) => id != null && old != null && String(id) === String(old);
+  const kakaoCleared = cleared(m.kakaoCleared, prev?.kakaoId);
 
   normalized.push({
     sid: b.sid,
@@ -118,9 +123,9 @@ for (const b of base) {
     ...region,
     naverUrl: `https://map.naver.com/v5/entry/place/${b.sid}`,
     // 매칭은 새 결과 우선, 없으면 기존 값 유지. 신뢰도 낮은 건 match.mjs 가 아예 안 넣는다.
-    kakaoId: m.kakaoId ?? prev?.kakaoId,
+    kakaoId: m.kakaoId ?? (kakaoCleared ? undefined : prev?.kakaoId),
     googlePlaceId: m.googlePlaceId ?? prev?.googlePlaceId,
-    matchConfidence: m.confidence ?? prev?.matchConfidence,
+    matchConfidence: m.confidence ?? (kakaoCleared ? undefined : prev?.matchConfidence),
     // 수집분에 키가 있으면 그 값이 최신이다. 없으면(옛 raw) 기존 값을 유지한다.
     closed: b.available === undefined ? prev?.closed : b.available === false,
     infoChanged: b.mismatch === undefined ? prev?.infoChanged : b.mismatch === true,

@@ -28,6 +28,7 @@ import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, sleep, args } from './lib/places-io.mjs';
 import { distanceM, judge } from './lib/match-rules.mjs';
 import { googleAuthInfo } from './lib/ci-report.mjs';
+import { kakaoVanished, STATE_FILE } from './lib/ratings-state.mjs';
 
 const OUT = 'raw/match.json';
 const A = args();
@@ -112,9 +113,10 @@ async function kakaoSearch(place) {
   return docs;
 }
 
-function pickKakao(place, docs) {
+function pickKakao(place, docs, { exclude } = {}) {
   let best = null;
   for (const d of docs) {
+    if (exclude && String(d.id) === String(exclude)) continue;
     const dist = distanceM(place.lat, place.lng, Number(d.y), Number(d.x));
     let confidence = judge(place, d.place_name, dist);
     if (!confidence && dist <= 30 && coarseOk(place, d)) confidence = 'medium';
@@ -247,10 +249,20 @@ const missOK = (flag) => (RETRY_MISS ? false : Boolean(flag));
 const matchedK = (p, cur) => Boolean(p.kakaoId || cur?.kakaoId) || missOK(cur?.kakaoMiss);
 const matchedG = (p, cur) => Boolean(p.googlePlaceId || cur?.googlePlaceId) || missOK(cur?.googleMiss);
 
+// 카카오에서 사라진 가게. 평점 수집이 카카오 상세 404 를 띄워서 두 번 확인한 ID 는 지우고 다시 찾는다
+// (data/ratings-state.json 의 kg). 예전에는 kakaoId 가 남아 있어 「이미 매칭됨」으로 건너뛰었다.
+// 다시 못 찾으면 kakaoCleared 표시만 남기고, build-places 가 그걸 보고 places.json 에서도 뺀다.
+const ratingState = readJson(STATE_FILE, {});
+const vanished = new Set(
+  places.filter((p) => SOURCE !== 'google' && kakaoVanished(ratingState[p.placeId], p)).map((p) => p.placeId),
+);
+if (vanished.size) console.log(`카카오에서 사라진 것으로 두 번 확인된 ID ${vanished.size}건 — 지우고 다시 찾습니다`);
+const needKakao = (p, cur) => A.recheck || !matchedK(p, cur) || vanished.has(p.placeId);
+
 const needing = places.filter((p) => {
   const cur = store[p.placeId];
   if (A.recheck) return true;
-  const needK = SOURCE !== 'google' && !matchedK(p, cur);
+  const needK = SOURCE !== 'google' && needKakao(p, cur);
   const needG = wantGoogle && !matchedG(p, cur);
   return needK || needG;
 });
@@ -260,13 +272,19 @@ if (A.limit) targets = targets.slice(0, Number(A.limit));
 
 console.log(`장소 ${places.length}건 · 대상 ${targets.length}건 · 예상 ${Math.ceil((targets.length * DELAY * (wantGoogle ? 2 : 1)) / 60000)}분`);
 
-const stat = { kHigh: 0, kMed: 0, kMiss: 0, kErr: 0, gHigh: 0, gMed: 0, gMiss: 0, gErr: 0 };
+const stat = { kHigh: 0, kMed: 0, kMiss: 0, kErr: 0, kGone: 0, gHigh: 0, gMed: 0, gMiss: 0, gErr: 0 };
 let done = 0;
 
 for (const p of targets) {
   const cur = (store[p.placeId] ??= { name: p.name });
 
-  if (SOURCE !== 'google' && !kakaoOff && (A.recheck || !matchedK(p, cur))) {
+  if (SOURCE !== 'google' && !kakaoOff && needKakao(p, cur)) {
+    // 보강 캐시에는 예전에 지운 다른 ID 의 표시가 남아 있을 수 있다. 지금 사라진 ID 로 바꿔 적는다.
+    if (vanished.has(p.placeId) && String(cur.kakaoCleared ?? '') !== String(p.kakaoId)) {
+      cur.kakaoCleared = p.kakaoId;
+      for (const key of ['kakaoId', 'confidence', 'kakaoName', 'kakaoDist', 'kakaoMiss']) delete cur[key];
+      stat.kGone++;
+    }
     const docs = await withRetry(() => kakaoSearch(p), 'kakao');
     if (docs.__error) {
       // 처음 몇 건은 이유를 남긴다. 12-11 에는 오류 건수만 찍혀 원인을 알 수 없었다.
@@ -279,7 +297,8 @@ for (const p of targets) {
     }
     else {
       kakaoErrRun = 0;
-      const hit = pickKakao(p, docs);
+      // 사라진 그 ID 는 검색에 나와도 다시 붙이지 않는다(상세가 두 번 404 였다).
+      const hit = pickKakao(p, docs, { exclude: cur.kakaoCleared });
       if (!hit) debugCandidates('kakao', p, docs, (d) => [Number(d.y), Number(d.x)]);
       if (hit) {
         cur.kakaoId = hit.id;
