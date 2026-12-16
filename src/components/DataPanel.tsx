@@ -5,7 +5,7 @@ import { promptInstall, useInstallState } from '../lib/install';
 import type { MetaState } from '../lib/meta';
 import { coverage, favoritesStaleDays, formatMetaDate, formatMonthDay } from '../lib/meta';
 import type { ImportSummary } from '../lib/visits';
-import { fetchWorkerHealth, RATINGS_API, type WorkerHealth } from '../lib/worker';
+import { fetchWorkerHealth, googleStatus, RATINGS_API, type WorkerHealth } from '../lib/worker';
 
 interface Props {
   open: boolean;
@@ -201,9 +201,12 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
             <p className="m-0 mt-3 flex items-center gap-1.5 text-xs text-fg-muted" role="status">
               {health === 'loading' ? '평점 조회 기능 확인 중' : health === 'error' ? (
                 <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 조회 기능 연결 안 됨</>
-              ) : (
-                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨 · 구글 {health.google ? '사용 가능' : '설정 안 됨'} · {health.builtAt}</>
-              )}
+              ) : (() => {
+                const g = googleStatus(health);
+                return g.ok || !health.google
+                  ? <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨 · {g.text}</>
+                  : <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 조회 기능 연결됨 · {g.text}</>;
+              })()}
             </p>
           </section>
 

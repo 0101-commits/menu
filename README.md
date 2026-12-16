@@ -44,6 +44,14 @@ npm run build
 앱은 시작할 때 `places.json` 을 받고, 목록이 뜬 뒤에 `ratings.json` 을 받아 합친다.
 평점 파일이 없어도 목록·지도·검색은 그대로 동작한다.
 
+`data/ratings-state.json` 은 앱이 받지 않는 운영 기록이다 — 평점 칸마다 마지막으로 받은 시각(`n` 네이버 ·
+`k` 카카오), 그 카카오 ID(`kid`), 카카오에서 사라짐 확인 횟수(`kg`). `public/` 밖이라 배포되지는 않지만
+저장소가 공개라 누구나 볼 수 있다. 장소 ID 와 시각 말고는 넣지 않는다. `build-ratings.mjs` 가 매번 다시 쓰고
+`restore-ratings.mjs` 가 이걸로 수집 시각을 되살린다(raw/ 는 커밋하지 않으므로). 잃었으면 이력이 있는
+복제에서 `node scripts/bootstrap-ratings-state.mjs --force` 로 다시 만든다.
+사라짐을 띄워서 두 번 확인한 카카오 ID 는 다음 매칭(`match.mjs`)이 지우고 다시 찾는다 — 못 찾으면
+`places.json` 에서도 빠진다(한 번의 일시 404 로는 지우지 않는다).
+
 ### 전체 파이프라인
 
 ```bash
@@ -63,6 +71,10 @@ npm run sync
 | 검사 | `npm run test && npm run typecheck` | | |
 
 게이트를 하나라도 통과하지 못하면 파일을 쓰지 않고 중단한다. 리포트는 `reports/` 에 남는다.
+
+카카오·구글 ID 하나는 가게 하나에만 붙는다. 여러 가게가 같은 ID 를 나눠 가지면(같은 건물의 형제 가게 등)
+`build-places.mjs` 가 이름이 그 외부 이름과 정확히 같은 곳만 남기고 나머지에서 뗀다 — 외부 이름을 모르면
+모두 떼고 다음 매칭이 다시 찾는다. 게이트 「카카오 ID 중복 0」「구글 ID 중복 0」이 이것을 지킨다.
 
 카카오 키만 있으면 되는 보강(장소 ID 매칭 + 카카오 평점·영업시간·메뉴)은
 GitHub Actions 탭의 **데이터 보강 (카카오)** 를 손으로 돌리면 된다.
@@ -116,19 +128,25 @@ node scripts/build-places.mjs --from-existing   # 새 수집 없이 필드만 �
 `CLOUDFLARE_API_TOKEN` 이 없고, 실행될 수 없는 워크플로는 부채이므로 만들지 않았다.
 
 ```bash
-cd worker && npx wrangler deploy
+npm run worker:deploy        # = cd worker && wrangler deploy + 배포본 표식(커밋·날짜)
 curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
 ```
 
-`/health` 의 `builtAt` 이 `worker/index.js` 의 `BUILT_AT` 과 다르면 옛 배포본이 떠 있는 것이다
-(구글 칸이 안 뜨던 원인이 매번 이것이었다). 처음 세팅은
+`/health` 의 `commit` 이 `git rev-parse --short HEAD` 와 다르거나 비어 있으면 옛 배포본(또는 표식 없이 올린
+배포본)이 떠 있는 것이다(구글 칸이 안 뜨던 원인이 매번 이것이었다). `wrangler deploy` 를 직접 부르면
+표식이 비므로 `npm run worker:deploy` 로 올린다. 처음 세팅은
 [`worker/wrangler.toml`](worker/wrangler.toml) 머리말 주석.
 
 | 라우트 | 하는 일 |
 |---|---|
 | `GET /?n=&k=&g=` | 한 곳을 그때그때 조회. 캐시에 없으면 실제로 부른다 |
 | `GET /google?ids=a,b,c` | 이미 받아 둔 구글 값만 돌려준다. **구글 API 를 안 부른다(요금 0).** 한 번에 60개, 키는 구글 place ID |
-| `GET /health` | 배포본 표식·구글 키 유무. 키 값은 안 준다 |
+| `GET /health` | 배포본 표식(커밋·날짜)·구글 키 유무·구글 호출 마지막 성공(`googleOkAt`)·실패(`googleErrAt`, `googleError`) 시각. 키 값은 안 준다 |
+
+구글 키가 「붙어 있다」와 「먹힌다」는 다르다. 데이터 패널의 「구글 …」 줄은 `/health` 의 마지막 성공·실패
+시각으로 정한다 — 마지막이 실패면 「구글 평점 갱신 실패 중 · 마지막 성공 M월 D일」이 뜬다. GitHub 쪽 키는
+`match.mjs` 가 `raw/google-status.json` 에 상태를 남기고, 동기화·보강 워크플로가 거절이면 `google-key` 이슈를
+열고 다시 성공하면 닫는다(`scripts/lib/ci-report.mjs`). 키를 새로 만드는 일은 Google Cloud 콘솔에서 사람이 한다.
 
 #### 구글 평점을 채우고 굴리는 법
 
