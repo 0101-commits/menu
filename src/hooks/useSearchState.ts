@@ -54,7 +54,7 @@ export function useSearchState({
   const [unvisitedOnly, setUnvisitedOnlyRaw] = useState(Boolean(initial.unvisited) && !initial.again);
   const [againOnly, setAgainOnlyRaw] = useState(Boolean(initial.again));
   const [situations, setSituations] = useState<SituationKey[]>(() => parseSituations(initial.sit));
-  const [sort, setSort] = useState<SortKey>(initial.sort ?? 'distance');
+  const [savedSort, setSort] = useState<SortKey>(initial.sort ?? 'distance');
   const [geocoding, setGeocoding] = useState(false);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
 
@@ -144,6 +144,10 @@ export function useSearchState({
     situations, openOnly, minScore, ratings, means,
   }), [region, categories, textFilter, index, unvisitedOnly, visitedIds, againOnly, againIds, situations, openOnly, minScore, ratings, means]);
 
+  // 잴 기준점이 없는 동안만 평점순으로 보인다. 고른 값(savedSort)은 바꾸지 않아 위치를 찾으면 되돌아온다.
+  const canSortDistance = Boolean(origin);
+  const sort: SortKey = savedSort === 'distance' && !canSortDistance ? 'rating' : savedSort;
+
   const filtered = useMemo(() => buildPlaceResults(
     { places, visiblePlaces, near, radius, scope },
     filterOptions,
@@ -154,10 +158,6 @@ export function useSearchState({
     places, filtered.length, filterOptions, { near: Boolean(near), scope },
   ), [places, filtered.length, filterOptions, near, scope]);
 
-  const canSortDistance = Boolean(origin);
-  useEffect(() => {
-    if (sort === 'distance' && !canSortDistance) setSort('rating');
-  }, [sort, canSortDistance]);
 
   const activeFilters = Boolean(
     categories.length || region.sido || region.sigungu || region.dong || openOnly || minScore != null || unvisitedOnly || againOnly || situations.length > 0,
@@ -206,7 +206,7 @@ export function useSearchState({
   return {
     query, setQuery, textFilter, categories, setCategories, near, setNear, radius, setRadius,
     scope, setScope, region, setRegion, regionOpen, setRegionOpen, openOnly, setOpenOnly,
-    minScore, setMinScore, unvisitedOnly, setUnvisitedOnly, againOnly, setAgainOnly, situations, toggleSituation, situationChips, sort, setSort,
+    minScore, setMinScore, unvisitedOnly, setUnvisitedOnly, againOnly, setAgainOnly, situations, toggleSituation, situationChips, sort, savedSort, setSort,
     geocoding, searchNotice, setSearchNotice, runSearch, handleQueryChange,
     filtered, allFiltered, outsideCount, origin, distanceOrigin, hasHours, hasScores,
     canSortDistance, activeFilters, emptyReason, resetFilters, clearNear, clearSearch, widenRadius,

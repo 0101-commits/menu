@@ -19,7 +19,7 @@ export function TripPage({ places, onRendered, ratings, means, visits, showGoogl
   const inSido = useMemo(() => sido ? places.filter((p) => p.sido === sido) : places, [places, sido]);
   const list = useMemo(() => {
     const score = (p: Place) => summarize(ratings[p.placeId], means).combined ?? -1;
-    return inSido.filter((p) => p.sigungu === sigungu).map((p) => ({ p, s: score(p) })).sort((a, b) => b.s - a.s).map(({ p }) => p);
+    return inSido.filter((p) => !sigungu || p.sigungu === sigungu).map((p) => ({ p, s: score(p) })).sort((a, b) => b.s - a.s).map(({ p }) => p);
   }, [inSido, sigungu, ratings, means]);
   const groups = useMemo(() => countBy(inSido, sido ? 'sigungu' : 'sido').map((g) => ({
     ...g, top: sido ? topNames(g.places, ratings, means) : '',
@@ -35,10 +35,11 @@ export function TripPage({ places, onRendered, ratings, means, visits, showGoogl
       <h3 className="shrink-0 m-0 px-5 pb-3 text-[1.375rem] font-bold tracking-tight">
         {sido ? `${shortSido(sido)}${sigungu ? ` ${sigungu}` : ''}에 저장한 ${shown.length.toLocaleString()}곳` : '어디로 가세요?'}
       </h3>
-      {sigungu ? (
+      {/* 세종처럼 시군구가 없는 곳은 바로 가게를 보인다. */}
+      {sigungu || (sido && !groups.length) ? (
         <PlaceList
           places={list} ratings={ratings} means={means} showGoogle={showGoogle} ratingsLoading={false} selectedPlaceId={null}
-          onDetail={onOpenPlace} origin={null} visited={visited} verdicts={verdicts} resetKey={sigungu} onRendered={onRendered}
+          onDetail={(p) => onOpenPlace(p, list)} origin={null} visited={visited} verdicts={verdicts} resetKey={`${sido}|${sigungu}`} onRendered={onRendered}
         />
       ) : (
         <ul className="flex-1 overflow-y-auto overscroll-contain m-0 p-0 list-none">

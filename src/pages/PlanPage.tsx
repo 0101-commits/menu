@@ -37,8 +37,8 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
   const [query, setQuery] = useState<Query | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  /** 표에 넣을 곳. 비어 있으면 담은 후보와 평점 높은 곳으로 채운다. */
-  const [chosen, setChosen] = useState<string[]>([]);
+  /** 표에 넣을 곳. null 이면 담은 후보와 평점 높은 곳으로 채운다. */
+  const [chosen, setChosen] = useState<string[] | null>(null);
 
   const search = async () => {
     setNotice('');
@@ -58,13 +58,13 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
       } finally { setBusy(false); }
     }
     if (!center) { setNotice('어디서 만날지 적어 주세요.'); return; }
-    setChosen([]);
+    setChosen(null);
     setQuery({ label, center, day, minutes, situation, radius: 1000 });
   };
   const change = (patch: Partial<Query>) => {
     if (!query) return;
     if ('situation' in patch) setSituation(patch.situation ?? null);
-    setChosen([]);
+    setChosen(null);
     setQuery({ ...query, ...patch });
   };
 
@@ -77,7 +77,7 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
     const found = result?.places ?? [];
     return [...candidates, ...found.filter((p) => !candidates.some((c) => c.placeId === p.placeId))];
   }, [candidates, result]);
-  const table = chosen.length
+  const table = chosen
     ? chosen.flatMap((id) => pool.find((p) => p.placeId === id) ?? [])
     : pool.slice(0, COMPARE);
   const rest = pool.filter((p) => !table.includes(p));
@@ -184,7 +184,7 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
                   <th className="w-[4.75rem]"><span className="sr-only">항목</span></th>
                   {table.map((p) => (
                     <th key={p.placeId} scope="col" className="align-top p-1 font-normal">
-                      <button type="button" onClick={() => onOpenPlace(p)} className="w-full grid justify-items-center gap-1 rounded-xl p-1 hover:bg-surface-pressed">
+                      <button type="button" onClick={() => onOpenPlace(p, table)} className="w-full grid justify-items-center gap-1 rounded-xl p-1 hover:bg-surface-pressed">
                         <FoodTile place={p} size={40} />
                         <span className="font-bold text-fg leading-tight line-clamp-2 break-keep">{p.name}</span>
                       </button>
@@ -234,7 +234,7 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
               {rest.slice(0, 20).map((p) => (
                 <PlaceCard
                   key={p.placeId} place={p} ratings={ratings[p.placeId]} means={means} showGoogle={showGoogle}
-                  distanceKm={distanceOf(p) ?? undefined} visited={Boolean(visits[p.placeId])} verdict={visits[p.placeId]?.verdict} onDetail={onOpenPlace}
+                  distanceKm={distanceOf(p) ?? undefined} visited={Boolean(visits[p.placeId])} verdict={visits[p.placeId]?.verdict} onDetail={(v) => onOpenPlace(v, pool)}
                   action={<button type="button" className={`${TEXT_BUTTON} ml-[4.25rem] mb-1`} onClick={() => putInTable(p)} aria-label={`${p.name} 표에 넣기`}>표에 넣기</button>}
                 />
               ))}

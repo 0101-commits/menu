@@ -73,6 +73,6 @@ export function useMapState({ initial, places, desktop, snap, setSnap }: Options
   return {
     visiblePlaces, setVisiblePlaces, mapCenter, mapLevel, selectedPlace, setSelectedPlace,
     detailPlace, setDetailPlace, follow, setFollow, pendingView, pendingDiffers,
-    handleDetail, handleViewChange, applyPendingView,
+    listSnap, handleDetail, handleViewChange, applyPendingView,
   };
 }

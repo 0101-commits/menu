@@ -30,25 +30,27 @@ interface Options {
   mapLevel: number | null;
   follow: boolean;
   region: RegionFilter;
+  /** 켜 두면 다음 뒤로 가기에서 주소의 가게를 다시 열지 않는다(「지도로 보기」). */
+  skipRestoreRef: React.MutableRefObject<boolean>;
 }
 
 export function useUrlSync({
   initial, places, desktop, setSnap, detailPlace, setDetailPlace, setSelectedPlace,
   near, radius, categories, textFilter, sort, openOnly, minScore, unvisitedOnly, againOnly, situations, scope, discover,
-  mapCenter, mapLevel, follow, region,
+  mapCenter, mapLevel, follow, region, skipRestoreRef,
 }: Options) {
   const lastPlaceRef = useRef<string | undefined>(initial.place);
-  const pushedRef = useRef(false);
+  const closingRef = useRef(false);
   const latestRef = useRef<AppState>(initial);
 
   useEffect(() => {
     const place = detailPlace?.placeId;
+    // 주소에 적힌 가게는 장소 목록이 와야 열린다. 그 전에 쓰면 주소에서 가게가 지워지고 기록이 한 칸 더 쌓인다.
+    if (!place && initial.place && lastPlaceRef.current === initial.place && !places.length) return;
     // 닫힌 상태에서 열 때만 쌓는다. 열린 채 다른 가게로 바뀌면(좌우 넘기기·지도에서 다른 가게) 덮어쓴다 —
     // 넘길 때마다 쌓으면 닫기(= 뒤로 가기)가 닫히지 않고 직전 가게로 돌아간다.
     const opened = Boolean(place) && !lastPlaceRef.current;
     lastPlaceRef.current = place;
-    if (opened) pushedRef.current = true;
-    if (!place) pushedRef.current = false;
     const state = {
       near: near?.label,
       ll: near ? { lat: near.lat, lng: near.lng } : undefined,
@@ -70,15 +72,19 @@ export function useUrlSync({
     };
     latestRef.current = state;
     writeUrl(state, opened ? 'push' : 'replace');
+    // initial 과 places 는 처음 여는 동안만 본다.
     // region은 아직 URL 스키마에 없지만 변경 시 현재 URL을 다시 정규화한다.
     void region;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [near, radius, categories, textFilter, sort, openOnly, minScore, unvisitedOnly, againOnly, situations, detailPlace,
     scope, discover, mapCenter, mapLevel, follow, region]);
 
   useEffect(() => {
     const onPopState = () => {
+      closingRef.current = false;
       const state = readUrl();
-      const hit = state.place ? places.find((place) => place.placeId === state.place) ?? null : null;
+      const hit = state.place && !skipRestoreRef.current ? places.find((place) => place.placeId === state.place) ?? null : null;
+      skipRestoreRef.current = false;
       lastPlaceRef.current = hit?.placeId;
       setDetailPlace(hit);
       if (hit) {
@@ -91,10 +97,11 @@ export function useUrlSync({
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [places, desktop, setSnap, setDetailPlace, setSelectedPlace]);
+  }, [places, desktop, setSnap, setDetailPlace, setSelectedPlace, skipRestoreRef]);
 
   return useCallback(() => {
-    if (pushedRef.current) { window.history.back(); return; }
+    if (closingRef.current) return;
+    if (window.history.state?.pushed) { closingRef.current = true; window.history.back(); return; }
     setDetailPlace(null);
     setSelectedPlace(null);
   }, [setDetailPlace, setSelectedPlace]);

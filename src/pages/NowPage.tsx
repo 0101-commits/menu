@@ -53,31 +53,39 @@ export function NowPage({ places, rates, onLocate, mapCenter, ratings, means, vi
   useEffect(start, []);
 
   // 가까운 곳부터 본다. 3곳이 안 되면 넓힌다.
-  const { nearby, radius } = useMemo(() => {
+  const search = useCallback((at: Date) => {
     if (!origin) return { nearby: [] as Place[], radius: 0 };
-    let found: Place[] = [];
-    let used = RADIUS_M[0];
+    let nearby: Place[] = [];
+    let radius = RADIUS_M[0];
     for (const r of RADIUS_M) {
-      used = r;
-      found = eligiblePlaces({
-        places: places.filter((p) => distanceM(origin.lat, origin.lng, p.lat, p.lng) <= r), ratings, visits, now,
+      radius = r;
+      nearby = eligiblePlaces({
+        places: places.filter((p) => distanceM(origin.lat, origin.lng, p.lat, p.lng) <= r), ratings, visits, now: at,
       });
-      if (found.length >= 3) break;
+      if (nearby.length >= 3) break;
     }
-    return { nearby: found, radius: used };
-  }, [origin, places, ratings, visits, now]);
+    return { nearby, radius };
+  }, [origin, places, ratings, visits]);
+  const { nearby, radius } = useMemo(() => search(now), [search, now]);
 
-  const draw = useCallback((exclude?: ReadonlySet<string>) => {
-    setPicks(pickToday({ places: nearby, ratings, means, visits, rates, origin, now, exclude }));
-  }, [nearby, ratings, means, visits, rates, origin, now]);
+  const draw = (from: Place[], at: Date, exclude?: ReadonlySet<string>) =>
+    setPicks(pickToday({ places: from, ratings, means, visits, rates, origin, now: at, exclude }));
+  /** 그사이 문을 닫은 곳이 나오지 않게 지금 시각으로 다시 찾아 고른다. */
+  const drawOthers = () => {
+    const at = new Date();
+    setNow(at);
+    draw(search(at).nearby, at, new Set(picks.map((p) => p.place.placeId)));
+  };
 
-  // 기준점이 정해졌을 때만 새로 뽑는다. 보는 중에 평점이 도착하거나 「가 봤어요」를 눌러도 추천이 바뀌지 않게.
+  // 기준점이 정해졌을 때만 새로 뽑는다. 보는 중에 「가 봤어요」를 눌러도 추천이 바뀌지 않게.
+  // 평점이 아직 안 와 뽑을 곳이 없으면 올 때까지 기다린다.
   const drawnFor = useRef<unknown>(null);
   useEffect(() => {
-    if (!origin || drawnFor.current === origin) return;
+    if (!origin || drawnFor.current === origin || !nearby.length) return;
     drawnFor.current = origin;
-    draw();
-  }, [origin, draw]);
+    draw(nearby, now);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [origin, nearby]);
 
   return (
     <Page title="지금 갈 곳 추천" {...page}>
@@ -109,14 +117,14 @@ export function NowPage({ places, rates, onLocate, mapCenter, ratings, means, vi
                   key={place.placeId} place={place} ratings={ratings[place.placeId]} means={means} showGoogle={showGoogle}
                   distanceKm={origin ? haversine(origin.lat, origin.lng, place.lat, place.lng) : undefined}
                   verdict={visits[place.placeId]?.verdict} visited={Boolean(visits[place.placeId])}
-                  reason={reason} onDetail={onOpenPlace}
+                  reason={reason} onDetail={(p) => onOpenPlace(p, picks.map((v) => v.place))}
                 />
               ))}
             </ul>
             {picks.length > 0 ? (
               <div className="flex gap-2 px-5 pt-4">
                 {nearby.length > picks.length && (
-                  <button type="button" className={SECONDARY} onClick={() => { setNow(new Date()); draw(new Set(picks.map((p) => p.place.placeId))); }}>다른 {picks.length}곳 보기</button>
+                  <button type="button" className={SECONDARY} onClick={drawOthers}>다른 {picks.length}곳 보기</button>
                 )}
                 <button type="button" className={PRIMARY} onClick={() => onShowOnMap(picks.map((p) => p.place))}>지도로 보기</button>
               </div>

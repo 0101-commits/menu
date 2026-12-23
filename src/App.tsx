@@ -37,7 +37,7 @@ import { MAX_CANDIDATES, useCandidates } from './hooks/useCandidates';
 import { useDiscovery } from './hooks/useDiscovery';
 import { useLayoutState } from './hooks/useLayoutState';
 import { useMapState } from './hooks/useMapState';
-import { useOverlay } from './hooks/useOverlay';
+import { useOverlay, type Overlay } from './hooks/useOverlay';
 import { useSearchState } from './hooks/useSearchState';
 import { useUrlSync } from './hooks/useUrlSync';
 import { favoritesStaleDays } from './lib/meta';
@@ -64,8 +64,13 @@ export default function App() {
 
   const data = useAppData();
   const favoritesStale = data.metaState.status === 'ready' && favoritesStaleDays(data.metaState.data) !== null;
+  // 폐업 표시는 즐겨찾기와 평점 양쪽에서 온다. 여기서 하나로 합친다.
+  const allPlaces = useMemo(
+    () => data.places.map((place) => !place.closed && data.ratings[place.placeId]?.closed ? { ...place, closed: true } : place),
+    [data.places, data.ratings],
+  );
   // 폐업한 곳은 지도, 검색, 추천에서 뺀다. 저장 목록의 「확인 필요」에서만 보인다.
-  const openPlaces = useMemo(() => data.places.filter((place) => !place.closed), [data.places]);
+  const openPlaces = useMemo(() => allPlaces.filter((place) => !place.closed), [allPlaces]);
   const scores = useMemo(() => new Map(openPlaces.flatMap((place) => {
     const score = summarize(data.ratings[place.placeId], data.means).combined;
     return score == null ? [] : [[place.placeId, score] as const];
@@ -96,9 +101,11 @@ export default function App() {
     radius: search.radius,
   });
 
+  const skipRestoreRef = useRef(false);
   const closeDetail = useUrlSync({
+    skipRestoreRef,
     initial,
-    places: data.places,
+    places: allPlaces,
     desktop: layout.desktop,
     setSnap: layout.setSnap,
     detailPlace: map.detailPlace,
@@ -108,7 +115,7 @@ export default function App() {
     radius: search.radius,
     categories: search.categories,
     textFilter: search.textFilter,
-    sort: search.sort,
+    sort: search.savedSort,
     openOnly: search.openOnly,
     minScore: search.minScore,
     unvisitedOnly: search.unvisitedOnly,
@@ -122,13 +129,15 @@ export default function App() {
     region: search.region,
   });
 
+  /** 메뉴 화면에서 「지도로 보기」로 가져온 가게. 있는 동안 지도와 목록에 이 가게들만 보인다. */
+  const [spotlight, setSpotlight] = useState<Place[] | null>(null);
   // 상세를 열 때의 목록을 붙잡아 두고 그 안에서 이전·다음으로 넘긴다. 넘길 때마다 지도가 그 가게로
   // 옮겨 가 목록이 다시 정렬되는데, 지금 목록을 그대로 쓰면 순서가 흔들려 봤던 가게로 되돌아간다.
   const detailListRef = useRef<Place[]>([]);
   const detailId = map.detailPlace?.placeId;
   const detailList = useMemo(() => {
     if (!detailId) return (detailListRef.current = []);
-    if (!detailListRef.current.some((place) => place.placeId === detailId)) detailListRef.current = search.filtered;
+    if (!detailListRef.current.some((place) => place.placeId === detailId)) detailListRef.current = spotlight ?? search.filtered;
     return detailListRef.current;
     // 목록이 바뀔 때가 아니라 상세 가게가 바뀔 때만 다시 붙잡는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,16 +169,21 @@ export default function App() {
   const requestDetails = data.requestDetails;
   useEffect(() => { if (map.detailPlace) requestDetails(); }, [requestDetails, map.detailPlace]);
 
-  const { sort, categories, minScore, situations, openOnly } = search;
+  const { savedSort: sort, categories, minScore, situations, openOnly } = search;
+  // 받은 링크를 열기만 했을 때 그 조건이 내 것으로 저장되지 않게, 직접 바꾼 뒤부터 저장한다.
+  const openedWith = useRef<string | null>(null);
   useEffect(() => {
-    writePrefs({ sort, cat: categories, min: minScore ?? undefined, sit: situations, open: openOnly });
+    const prefs = { sort, cat: categories, min: minScore ?? undefined, sit: situations, open: openOnly };
+    const text = JSON.stringify(prefs);
+    openedWith.current ??= text;
+    if (openedWith.current === text) return;
+    openedWith.current = '';
+    writePrefs(prefs);
   }, [sort, categories, minScore, situations, openOnly]);
   useEffect(() => {
     if (map.mapCenter && map.mapLevel) writeView(map.mapCenter, map.mapLevel);
   }, [map.mapCenter, map.mapLevel]);
 
-  /** 메뉴 화면에서 「지도로 보기」로 가져온 가게. 있는 동안 지도와 목록에 이 가게들만 보인다. */
-  const [spotlight, setSpotlight] = useState<Place[] | null>(null);
   const [fitFocus, setFitFocus] = useState<MapFocus | null>(null);
   const showOnMap = useCallback((places: Place[]) => {
     if (!places.length) return;
@@ -180,6 +194,7 @@ export default function App() {
       radius: 0, key: Date.now(), fit: places.map((p) => ({ lat: p.lat, lng: p.lng })),
     });
     layout.setSnap('peek');
+    skipRestoreRef.current = true;
     closeOverlay();
     // layout.setSnap 은 useState 의 setter 라 바뀌지 않는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,9 +229,24 @@ export default function App() {
     });
   };
   const candidatePlaces = useMemo(
-    () => candidates.ids.flatMap((id) => data.places.find((place) => place.placeId === id) ?? []),
-    [candidates.ids, data.places],
+    () => candidates.ids.flatMap((id) => openPlaces.find((place) => place.placeId === id) ?? []),
+    [candidates.ids, openPlaces],
   );
+  // 담아 둔 뒤 폐업했거나 즐겨찾기에서 지운 곳은 후보에서도 뺀다. 남겨 두면 보이지 않는 채 자리만 차지한다.
+  const { ids: candidateIds, toggle: dropCandidate } = candidates;
+  useEffect(() => {
+    if (!openPlaces.length) return;
+    const gone = candidateIds.find((id) => !openPlaces.some((place) => place.placeId === id));
+    if (gone) dropCandidate(gone);
+  }, [candidateIds, dropCandidate, openPlaces]);
+
+  /** 메뉴의 화면을 연다. 보던 가게는 접는다. 두면 새 화면이 그 뒤에 가려진다. 뒤로 가면 다시 열린다. */
+  const openPage = (next: Overlay) => {
+    openOverlay(next);
+    if (next === 'menu' || next === 'filter' || next === 'data') return;
+    map.setDetailPlace(null);
+    map.setSelectedPlace(null);
+  };
 
   const spotlightIds = useMemo(() => spotlight && new Set(spotlight.map((p) => p.placeId)), [spotlight]);
   const filtering = search.activeFilters || Boolean(search.textFilter.trim());
@@ -283,7 +313,7 @@ export default function App() {
     <SearchBar
       query={search.query}
       onQueryChange={search.handleQueryChange}
-      onSubmit={() => { void search.runSearch().then(() => setSearchedAt(Date.now())); if (!layout.desktop) { if (map.detailPlace) closeDetail(); layout.setSnap('half'); } }}
+      onSubmit={() => { void search.runSearch().then(() => setSearchedAt(Date.now())); if (!layout.desktop) { if (map.detailPlace) { map.listSnap.current = 'half'; closeDetail(); } layout.setSnap('half'); } }}
       onClear={() => { search.handleQueryChange(''); search.clearSearch(); }}
       onMenu={() => openOverlay('menu')}
       busy={search.geocoding}
@@ -322,12 +352,16 @@ export default function App() {
   );
   const page: PageProps = {
     desktop: layout.desktop, hidden: !layout.desktop && Boolean(map.detailPlace), onBack: closeOverlay,
-    onOpenPlace: map.handleDetail, onShowOnMap: showOnMap,
+    onOpenPlace: (place, list) => { detailListRef.current = list; map.handleDetail(place); }, onShowOnMap: showOnMap,
     ratings: data.ratings, means: data.means, visits, showGoogle: data.googleReady,
   };
 
+  // 휴대폰에서 화면이 지도를 다 덮는 동안 뒤쪽은 초점도 화면 읽기도 닿지 않게 한다.
+  const covered = !layout.desktop && !map.detailPlace && ['now', 'plan', 'trip', 'mine'].includes(overlay ?? '');
+
   return (
     <div className="h-[100svh] w-screen overflow-hidden relative bg-surface-sunken text-fg">
+      <div className="contents" {...(covered ? { inert: '' } : {})}>
       <div className="absolute inset-0 isolate">
         {data.dataState === 'ready' && (
           <MapView
@@ -447,6 +481,7 @@ export default function App() {
           </>
         )}
       </ListPanel>
+      </div>
 
       {layout.desktop && detail && (
         <aside aria-label="가게 정보" className="absolute left-[416px] top-4 bottom-4 z-20 w-[380px] flex flex-col bg-surface shadow-2xl rounded-2xl overflow-hidden pt-2">
@@ -457,16 +492,16 @@ export default function App() {
       {overlay === 'now' && <NowPage {...page} places={openPlaces} rates={rates} onLocate={readMe} mapCenter={map.mapCenter} />}
       {overlay === 'plan' && <PlanPage {...page} places={openPlaces} candidates={candidatePlaces} onRemoveCandidate={toggleCandidate} mapCenter={map.mapCenter} />}
       {overlay === 'trip' && <TripPage {...page} places={openPlaces} onRendered={data.requestGoogle} />}
-      {overlay === 'mine' && <MinePage {...page} places={data.places} onRendered={data.requestGoogle} />}
+      {overlay === 'mine' && <MinePage {...page} places={allPlaces} onRendered={data.requestGoogle} />}
 
       {overlay === 'menu' && (
         <SideMenu
           onClose={closeOverlay}
-          onOpen={openOverlay}
-          total={data.places.length}
+          onOpen={openPage}
+          total={allPlaces.length}
           regions={menuRegions}
           visitCount={visitedIds.size}
-          checkCount={data.places.filter((place) => place.closed || place.infoChanged).length}
+          checkCount={allPlaces.filter((place) => place.closed || place.infoChanged).length}
           largeText={layout.largeText}
           onLargeText={layout.toggleLargeText}
           dark={layout.colorScheme === 'dark'}

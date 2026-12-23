@@ -29,6 +29,8 @@ export function writePrefs(state: Saved) {
 }
 
 export function withPrefs(url: AppState): AppState {
+  // 가게나 검색어가 적힌 주소는 받은 링크다. 내 조건을 섞으면 보낸 것이 안 보인다.
+  if (url.place || url.q || url.near) return url;
   if (FIELDS.some((field) => url[field] !== undefined)) return url;
   return { ...url, ...readPrefs() };
 }

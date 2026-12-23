@@ -56,7 +56,7 @@ export function MinePage({ places, onRendered, ratings, means, visits, showGoogl
       </div>
       <PlaceList
         places={list} ratings={ratings} means={means} showGoogle={showGoogle} ratingsLoading={false} selectedPlaceId={null}
-        onDetail={onOpenPlace} origin={null} visited={visitedIds} verdicts={verdicts} resetKey={`${tab}|${text}`} emptyHint={hint} onRendered={onRendered}
+        onDetail={(p) => onOpenPlace(p, list)} origin={null} visited={visitedIds} verdicts={verdicts} resetKey={`${tab}|${text}`} emptyHint={hint} onRendered={onRendered}
       />
     </Page>
   );

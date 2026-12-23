@@ -13,7 +13,7 @@ function useHarness() {
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const [snap, setSnap] = useState<Snap>('half');
   const close = useUrlSync({
-    initial: {}, places: [first], desktop: false, setSnap,
+    initial: {}, skipRestoreRef: { current: false }, places: [first], desktop: false, setSnap,
     detailPlace, setDetailPlace, setSelectedPlace,
     near: null, radius: 500, categories: [], textFilter: '', sort: 'rating',
     openOnly: false, minScore: null, unvisitedOnly: false, againOnly: false, situations: [], scope: 'map', discover: false,
