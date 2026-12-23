@@ -11,9 +11,9 @@ export function Sheet({ open, onClose, title, footer, children }: {
       {/* SEED 기본 z-index(2)는 목록 시트(z-20) 아래에 깔린다. */}
       <BottomSheet.Positioner style={{ '--sheet-z-index': 100 } as CSSProperties}>
         <BottomSheet.Backdrop />
-        <BottomSheet.Content style={{ width: '100%', minWidth: 0 }}>
+        <BottomSheet.Content style={{ width: '100%', minWidth: 0, maxHeight: '88svh', display: 'flex', flexDirection: 'column' }}>
           <BottomSheet.Header><BottomSheet.Title>{title}</BottomSheet.Title></BottomSheet.Header>
-          <BottomSheet.Body>{children}</BottomSheet.Body>
+          <BottomSheet.Body style={{ minHeight: 0, flex: '1 1 auto', overflowY: 'auto', overscrollBehavior: 'contain' }}>{children}</BottomSheet.Body>
           {footer && <BottomSheet.Footer>{footer}</BottomSheet.Footer>}
           <BottomSheet.CloseButton aria-label="닫기"><X className="w-5 h-5" aria-hidden="true" /></BottomSheet.CloseButton>
         </BottomSheet.Content>

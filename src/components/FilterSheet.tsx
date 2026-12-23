@@ -68,9 +68,9 @@ export function FilterSheet({ open, onClose, search, places, discover, onDiscove
         {search.situationChips.map((c) =>
           Toggle(`${c.label} ${c.count.toLocaleString()}`, c.on, () => search.toggleSituation(c.key), !c.on && c.count === 0))}
       </Group>
-      <section className="py-3 border-b border-line-subtle">
+      <section className="pt-3">
         <h3 className="m-0 mb-2 text-sm font-bold text-fg">지역</h3>
-        <RegionPicker places={places} {...search.region} onChange={search.setRegion} />
+        <div className="-mx-3"><RegionPicker places={places} {...search.region} onChange={search.setRegion} /></div>
       </section>
       <Group title="지도">
         {Toggle('주변 둘러보기', discover, () => onDiscoverChange(!discover))}

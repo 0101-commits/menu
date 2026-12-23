@@ -81,8 +81,12 @@ export function PlaceList({
   // PC 에서 고른 가게를 목록 가운데로. 지도에서 고르면 목록 어디에 있는지 보이게.
   useEffect(() => {
     if (!autoScroll || !selectedPlaceId) return;
-    const el = scroller.current?.querySelector<HTMLElement>(`[data-place="${CSS.escape(selectedPlaceId)}"]`);
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const box = scroller.current;
+    const el = box?.querySelector<HTMLElement>(`[data-place="${CSS.escape(selectedPlaceId)}"]`);
+    if (!box || !el) return;
+    // scrollIntoView 는 바깥 패널까지 밀어 검색창을 화면 밖으로 보낸다. 목록만 움직인다.
+    const offset = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    box.scrollTo?.({ top: box.scrollTop + offset - (box.clientHeight - el.offsetHeight) / 2, behavior: 'smooth' });
   }, [autoScroll, selectedPlaceId, limit, signature]);
 
   const shown = places.slice(0, limit);
@@ -99,7 +103,7 @@ export function PlaceList({
           <div>
             <img src={`${import.meta.env.BASE_URL}illust/empty.svg`} alt="" width={128} height={96} className="mx-auto mb-3" />
             <p className="text-sm text-fg-muted m-0">조건에 맞는 곳이 없어요</p>
-            {emptyHint && <p className="text-xs text-fg-subtle m-0 mt-1">{emptyHint}</p>}
+            {emptyHint && <p className="text-xs text-fg-muted m-0 mt-1">{emptyHint}</p>}
             {emptyActions.length > 0 && (
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 {emptyActions.map((action) => (
@@ -137,7 +141,7 @@ export function PlaceList({
         />
       ))}
       {limit < places.length && (
-        <li ref={sentinel} className="grid place-items-center py-4 text-xs text-fg-subtle">
+        <li ref={sentinel} className="grid place-items-center py-4 text-xs text-fg-muted">
           {places.length - limit}곳 더
         </li>
       )}
