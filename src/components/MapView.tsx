@@ -2,15 +2,13 @@
 // Kakao SDK 초기화·장소 레이어·발견 레이어는 components/map 훅이 맡고,
 // 여기서는 로딩/오류/현재위치/주변목록 UI만 렌더한다.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Loader2, LocateFixed, X } from 'lucide-react';
 import type { Discovered, Place, RatingsMap } from '../types';
-import type { SourceMeans } from '../lib/rating';
-import { colorOf } from '../lib/categories';
+import { FoodTile } from './FoodTile';
 import { useBaseMap } from './map/useBaseMap';
 import { usePlaceLayers } from './map/usePlaceLayers';
 import { useDiscoveryLayer } from './map/useDiscoveryLayer';
-import type { KakaoObject } from './map/types';
 
 const PANEL = 'bg-surface-raised text-fg rounded-xl shadow-xl border border-line';
 
@@ -25,15 +23,12 @@ export interface MapFocus {
 
 interface Props {
   places: Place[];
-  ratings: RatingsMap;
-  means: SourceMeans;
-  showGoogle: boolean;
-  selectedCategories: string[];
+  /** 지도에 남길 가게. null 이면 전부다. */
+  visibleIds: ReadonlySet<string> | null;
+  /** 종합 평점(placeId 별). 이름표에 적는다. */
+  scores: ReadonlyMap<string, number>;
   selectedPlace: Place | null;
-  showPopup?: boolean;
-  numbered?: string[];
   onSelect: (place: Place | null) => void;
-  onDetail: (place: Place) => void;
   onBoundsChange: (visible: Place[], center: { lat: number; lng: number }, level: number) => void;
   initialView?: { c?: { lat: number; lng: number }; z?: number };
   focus: MapFocus | null;
@@ -42,25 +37,28 @@ interface Props {
   onDiscoveredOpen: (item: Discovered) => void;
   discoverFailed: Set<string>;
   discoverUnavailable: boolean;
-  topOffset: number;
+  /** 위쪽 검색창과 칩이 덮는 높이(px) */
+  topInset: number;
   bottomInset: number;
   /** 데스크톱에서 왼쪽을 덮는 패널 폭(px). 고른 가게를 그 오른쪽 빈 지도 가운데에 놓는다. */
   leftInset?: number;
+  /** 현재 위치. 알 때만 파란 점을 찍는다. */
+  me: { lat: number; lng: number } | null;
+  /** 현재 위치를 읽고 그리로 지도를 옮긴다 */
+  onLocate: () => Promise<unknown>;
   onStatusChange?: (status: 'loading' | 'ready' | 'error') => void;
 }
 
 export function MapView({
-  places, ratings, means, showGoogle, selectedCategories, selectedPlace, showPopup = true, numbered,
-  onSelect, onDetail, onBoundsChange, initialView, focus, discovered, discoveredRatings,
-  onDiscoveredOpen, discoverFailed, discoverUnavailable, topOffset, bottomInset, leftInset = 0, onStatusChange,
+  places, visibleIds, scores, selectedPlace, onSelect, onBoundsChange, initialView, focus, discovered, discoveredRatings,
+  onDiscoveredOpen, discoverFailed, discoverUnavailable, topInset, bottomInset, leftInset = 0, me, onLocate, onStatusChange,
 }: Props) {
   const [openDiscovered, setOpenDiscovered] = useState<Discovered | null>(null);
   const [locating, setLocating] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const meMarker = useRef<KakaoObject | null>(null);
 
   const clearDiscovery = useCallback(() => setOpenDiscovered(null), []);
-  const base = useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery: clearDiscovery });
+  const base = useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery: clearDiscovery, visibleIds });
   const setNearby = base.setNearby;
   const clearNearby = useCallback(() => setNearby(null), [setNearby]);
   const clearTransient = useCallback(() => {
@@ -71,18 +69,13 @@ export function MapView({
   usePlaceLayers({
     runtime: base.runtime,
     status: base.status,
-    selectedCategories,
+    visibleIds,
+    scores,
     selectedPlace,
-    numbered,
-    ratings,
-    means,
-    showGoogle,
-    showPopup,
+    topInset,
     bottomInset,
     leftInset,
     focus,
-    onSelect,
-    onDetail,
     onClearTransient: clearTransient,
   });
 
@@ -100,33 +93,26 @@ export function MapView({
 
   useEffect(() => { onStatusChange?.(base.status); }, [base.status, onStatusChange]);
 
+  useEffect(() => {
+    const kakao = base.runtime.kakaoRef.current;
+    const map = base.runtime.mapRef.current;
+    if (!me || !kakao || !map || base.status !== 'ready') return;
+    const dot = new kakao.maps.CustomOverlay({
+      position: new kakao.maps.LatLng(me.lat, me.lng), map, zIndex: 5, xAnchor: 0, yAnchor: 0,
+      content: '<span class="matpin-me" role="img" aria-label="현재 위치"></span>',
+    });
+    return () => dot.setMap(null);
+  }, [me, base.status, base.runtime]);
+
   const moveToMe = useCallback(() => {
-    if (!navigator.geolocation) { setNotice('이 브라우저에서는 위치 기능을 쓸 수 없습니다. 검색으로 지역을 찾아 주세요.'); return; }
     setLocating(true);
     setNotice(null);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const kakao = base.runtime.kakaoRef.current;
-        const map = base.runtime.mapRef.current;
-        setLocating(false);
-        if (!kakao || !map) return;
-        const point = new kakao.maps.LatLng(position.coords.latitude, position.coords.longitude);
-        meMarker.current?.setMap(null);
-        meMarker.current = new kakao.maps.Marker({ position: point, map, title: '현재 위치', zIndex: 5 });
-        map.setCenter(point);
-        map.setLevel(5);
-      },
-      () => {
-        setNotice('위치를 가져오지 못했습니다. 주소창 왼쪽 자물쇠 아이콘 › 위치 › 허용으로 바꾼 뒤 다시 눌러 주세요.');
-        setLocating(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  }, [base.runtime]);
+    onLocate().catch((error: Error) => setNotice(error.message)).finally(() => setLocating(false));
+  }, [onLocate]);
 
   return (
     <div className="w-full h-full relative">
-      <div className="absolute inset-0" style={{ top: topOffset }}>
+      <div className="absolute inset-0">
         <div ref={base.runtime.mapEl} className="w-full h-full" aria-label="맛집 지도" />
       </div>
 
@@ -172,11 +158,13 @@ export function MapView({
                   onClick={() => { onSelect(place); clearNearby(); }}
                   className="w-full text-left px-4 py-3 min-h-11 hover:bg-surface-pressed border-b border-line-subtle last:border-0 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
                 >
-                  <span className="flex items-center gap-1.5">
-                    <span aria-hidden="true" className="w-2 h-2 rounded-full shrink-0" style={{ background: colorOf(place.category) }} />
-                    <span className="font-semibold text-sm text-fg truncate">{place.name}</span>
+                  <span className="flex items-center gap-2.5">
+                    <FoodTile place={place} size={36} />
+                    <span className="min-w-0">
+                      <span className="block font-semibold text-sm text-fg truncate">{place.name}</span>
+                      <span className="block text-xs text-fg-muted truncate">{place.mcidName || place.category}</span>
+                    </span>
                   </span>
-                  <span className="mt-0.5 block text-xs text-fg-muted truncate">{place.mcidName || place.category}</span>
                 </button>
               </li>
             ))}
@@ -191,7 +179,7 @@ export function MapView({
           disabled={locating}
           aria-label="현재 위치로 이동"
           style={{ bottom: bottomInset + 16 }}
-          className="absolute right-4 z-10 grid place-items-center w-12 h-12 bg-surface-raised rounded-full shadow-lg hover:bg-surface-pressed transition-colors border border-line disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="absolute right-3 z-10 grid place-items-center w-12 h-12 bg-surface-raised rounded-full shadow-lg hover:bg-surface-pressed transition-colors border border-line disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           {locating
             ? <Loader2 className="w-5 h-5 text-primary-fg animate-spin" aria-hidden="true" />

@@ -129,5 +129,6 @@ export function writeUrl(s: AppState, mode: 'push' | 'replace' = 'replace') {
   const url = toSearch(s);
   if (url === window.location.search || url === window.location.href) return;
   if (mode === 'push') window.history.pushState(s, '', url);
-  else window.history.replaceState(s, '', url);
+  // 열어 둔 화면 표시(useOverlay)는 남긴다. 지우면 지도가 한 번 움직인 뒤 뒤로 가기로 화면이 안 닫힌다.
+  else window.history.replaceState({ ...s, overlay: window.history.state?.overlay }, '', url);
 }

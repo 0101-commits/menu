@@ -80,10 +80,8 @@ export function useUrlSync({
       setDetailPlace(hit);
       if (hit) {
         setSelectedPlace(hit);
-        if (!desktop) setSnap('full');
-      } else if (!desktop) {
-        setSnap((current) => current === 'full' ? 'half' : current);
-      }
+        if (!desktop) setSnap('half');
+      } else setSelectedPlace(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -92,6 +90,6 @@ export function useUrlSync({
   return useCallback(() => {
     if (pushedRef.current) { window.history.back(); return; }
     setDetailPlace(null);
-    if (!desktop) setSnap((current) => current === 'full' ? 'half' : current);
-  }, [desktop, setDetailPlace, setSnap]);
+    setSelectedPlace(null);
+  }, [setDetailPlace, setSelectedPlace]);
 }

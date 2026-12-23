@@ -22,27 +22,32 @@ export function useMapState({ initial, places, desktop, snap, setSnap }: Options
   const [follow, setFollow] = useState(initial.follow !== false);
   const [pendingView, setPendingView] = useState<Place[] | null>(null);
 
+  const detailOpen = useRef(false);
+  const handleDetail = useCallback((place: Place) => {
+    setSelectedPlace(place);
+    setDetailPlace(place);
+    // 아래 절반만 덮어 지도에서 고른 핀이 함께 보이게 한다. 이미 끝까지 올려 읽던 중이면 그대로 둔다.
+    if (!desktop) setSnap((current) => current === 'full' && detailOpen.current ? 'full' : 'half');
+  }, [desktop, setSnap]);
+
+  // 상세를 닫으면 목록을 보던 높이로 되돌린다.
+  const listSnap = useRef(snap);
+  useEffect(() => {
+    const wasOpen = detailOpen.current;
+    detailOpen.current = Boolean(detailPlace);
+    if (wasOpen && !detailPlace && !desktop) setSnap(listSnap.current);
+  }, [detailPlace, desktop, setSnap]);
+  // 위 effect 다음에 둔다. 상세가 열리며 함께 바뀐 높이를 목록 높이로 잘못 기억하지 않는다.
+  useEffect(() => { if (!detailOpen.current) listSnap.current = snap; }, [snap]);
+
   const restoredInitialPlace = useRef(false);
   useEffect(() => {
     if (restoredInitialPlace.current || !places.length) return;
     restoredInitialPlace.current = true;
     if (!initial.place) return;
     const hit = places.find((place) => place.placeId === initial.place);
-    if (hit) { setSelectedPlace(hit); setDetailPlace(hit); }
-  }, [initial.place, places]);
-
-  const handleDetail = useCallback((place: Place) => {
-    setSelectedPlace(place);
-    setDetailPlace(place);
-    if (!desktop) setSnap('full');
-  }, [desktop, setSnap]);
-
-  const handleSelect = useCallback((place: Place | null) => {
-    setSelectedPlace(place);
-    if (!place) return;
-    if (desktop) { setDetailPlace(place); return; }
-    if (snap === 'peek' || snap === 'full') setSnap('half');
-  }, [desktop, snap, setSnap]);
+    if (hit) handleDetail(hit);
+  }, [initial.place, places, handleDetail]);
 
   const handleViewChange = useCallback((visible: Place[], center: { lat: number; lng: number }, level: number) => {
     setMapCenter(center);
@@ -68,6 +73,6 @@ export function useMapState({ initial, places, desktop, snap, setSnap }: Options
   return {
     visiblePlaces, setVisiblePlaces, mapCenter, mapLevel, selectedPlace, setSelectedPlace,
     detailPlace, setDetailPlace, follow, setFollow, pendingView, pendingDiffers,
-    handleDetail, handleSelect, handleViewChange, applyPendingView,
+    handleDetail, handleViewChange, applyPendingView,
   };
 }

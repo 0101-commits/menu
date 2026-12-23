@@ -4,7 +4,6 @@ import {
   buildPlaceResults,
   diagnoseEmpty,
   filterPlaces,
-  numberedPlaceIds,
   outsideResultCount,
   ratingsCapabilities,
   scopedPlaces,
@@ -102,12 +101,6 @@ describe('sort and derived results', () => {
 
   it('지도 밖 검색 결과 수를 같은 필터로 센다', () => {
     expect(outsideResultCount(places, 0, filters({ text: '김밥' }), { near: false, scope: 'map' })).toBe(1);
-  });
-
-  it('지도 번호는 상위 20개까지만 목록 순서를 따른다', () => {
-    const many = Array.from({ length: 25 }, (_, index) => place({ id: index + 1, placeId: String(index + 1) }));
-    expect(numberedPlaceIds(many)).toHaveLength(20);
-    expect(numberedPlaceIds(many)[19]).toBe('20');
   });
 });
 

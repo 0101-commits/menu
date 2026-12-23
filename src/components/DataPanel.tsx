@@ -20,7 +20,7 @@ function readTextFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('방문 기록 파일을 읽지 못했습니다. 맛핀에서 내보낸 파일인지 확인한 뒤 다시 선택해 주세요.'));
+    reader.onerror = () => reject(new Error('방문 기록 파일을 읽지 못했습니다. 맛핀에서 저장한 파일인지 확인한 뒤 다시 선택해 주세요.'));
     reader.readAsText(file);
   });
 }
@@ -122,10 +122,10 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
       const summary = onImport(await readTextFile(file));
       setNotice({
         kind: 'ok',
-        text: `가져오기 완료 · 새 기록 ${summary.imported}개 · 갱신 ${summary.updated}개 · 유지 ${summary.kept}개`,
+        text: `가져왔어요. 새 기록 ${summary.imported}개, 갱신 ${summary.updated}개, 유지 ${summary.kept}개`,
       });
     } catch (error) {
-      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '방문 기록을 가져오지 못했습니다. 맛핀에서 내보낸 파일인지 확인한 뒤 다시 선택해 주세요.' });
+      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '방문 기록을 불러오지 못했습니다. 맛핀에서 저장한 파일인지 확인한 뒤 다시 선택해 주세요.' });
     }
   };
 
@@ -202,15 +202,15 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
               {health === 'loading' ? '평점 조회 기능 확인 중' : health === 'error' ? (
                 <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 조회 기능 연결 안 됨</>
               ) : (
-                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨 · 구글 {health.google ? '사용 가능' : '설정 안 됨'} · {health.builtAt}</>
+                <><CheckCircle2 className="w-3.5 h-3.5 text-[var(--matpin-open)]" aria-hidden="true" />평점 조회 기능 연결됨, 구글 {health.google ? '사용 가능' : '설정 안 됨'}, {health.builtAt}</>
               )}
             </p>
           </section>
 
           <section className="pt-4 border-t border-line-subtle" aria-labelledby="backup-title">
-            <h3 id="backup-title" className="m-0 text-sm font-bold">방문 기록 백업</h3>
+            <h3 id="backup-title" className="m-0 text-sm font-bold">방문 기록 파일로 저장</h3>
             <p className="m-0 mt-1 text-xs text-fg-muted">
-              이 브라우저에 {visitCount.toLocaleString()}개 기록이 있습니다. 가져오기는 기존 기록과 합치며 더 최신인 방문 시각을 우선합니다.
+              이 브라우저에 {visitCount.toLocaleString()}개 기록이 있습니다. 파일을 불러오면 지금 기록과 합치고, 같은 가게는 더 최근 기록을 남깁니다.
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button
@@ -218,10 +218,10 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
                 onClick={() => { onExport(); setNotice({ kind: 'ok', text: '방문 기록 파일을 저장했습니다.' }); }}
                 className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-surface border border-line text-sm font-semibold hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
-                <Download className="w-4 h-4" aria-hidden="true" />내보내기
+                <Download className="w-4 h-4" aria-hidden="true" />파일로 저장
               </button>
               <label className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-primary text-on-primary text-sm font-semibold cursor-pointer hover:bg-primary-pressed focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
-                <Upload className="w-4 h-4" aria-hidden="true" />가져오기
+                <Upload className="w-4 h-4" aria-hidden="true" />파일 불러오기
                 <input
                   type="file"
                   accept="application/json,.json"

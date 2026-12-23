@@ -39,6 +39,8 @@ export function rawOf(r: Ratings | undefined, key: SourceKey): { score: number; 
   if (!r) return undefined;
   if (key === 'naver') {
     const v = r.naver;
+    // 네이버가 공개하지 않기로 한 점수는 합치지도, 보여 주지도 않는다. 화면에는 「비공개」라고 적는다.
+    if (v?.scoreHidden) return undefined;
     return v && v.score != null && v.visitors > 0 ? { score: v.score, n: v.visitors } : undefined;
   }
   if (key === 'kakao') {
@@ -140,7 +142,7 @@ export function summarize(r: Ratings | undefined, means: SourceMeans = DEFAULT_M
  * 실제로 목록의 대부분이 네이버 하나짜리다.
  */
 export function scoreLabel(sum: RatingSummary): string {
-  return sum.only ? SOURCE_LABEL[sum.only] : '통합';
+  return sum.only ? SOURCE_LABEL[sum.only] : '종합 평점';
 }
 
 /**

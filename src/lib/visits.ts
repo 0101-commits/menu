@@ -15,7 +15,7 @@ const MAX_IMPORT_BYTES = 2_000_000;
 export type Verdict = 'again' | 'ok' | 'meh';
 
 export const VERDICTS: readonly Verdict[] = ['again', 'ok', 'meh'];
-export const VERDICT_LABEL: Record<Verdict, string> = { again: '또 갈래', ok: '괜찮았어', meh: '별로' };
+export const VERDICT_LABEL: Record<Verdict, string> = { again: '또 갈래요', ok: '괜찮았어요', meh: '별로였어요' };
 
 export interface Visit {
   /** 마지막 방문 표시 시각 */
@@ -189,6 +189,16 @@ export function useVisits() {
     });
   }, []);
 
+  /** 지운 기록을 그대로 되살린다(날짜, 평가, 메모 모두). 그사이 새로 남긴 기록이 있으면 건드리지 않는다. */
+  const restore = useCallback((placeId: string, visit: Visit) => {
+    setVisits((prev) => {
+      if (prev[placeId]) return prev;
+      const next = { ...prev, [placeId]: visit };
+      write(next);
+      return next;
+    });
+  }, []);
+
   const setNote = useCallback((placeId: string, note: string) => {
     setVisits((prev) => {
       const cur = prev[placeId] ?? { at: new Date().toISOString() };
@@ -228,5 +238,5 @@ export function useVisits() {
     return merged.summary;
   }, []);
 
-  return { visits, toggle, setNote, setVerdict, exportJson, importJson };
+  return { visits, toggle, restore, setNote, setVerdict, exportJson, importJson };
 }

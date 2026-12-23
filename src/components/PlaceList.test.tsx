@@ -7,7 +7,7 @@ import { means, place } from '../test/fixtures';
 const selected = place({ placeId: '1', id: 1, name: '선택 가게' });
 const baseProps = {
   ratings: {}, means, showGoogle: false, ratingsLoading: false,
-  selectedPlaceId: null, onSelect: () => undefined, onDetail: () => undefined,
+  selectedPlaceId: null, onDetail: () => undefined,
   origin: null, visited: new Set<string>(),
 };
 
@@ -21,9 +21,8 @@ describe('PlaceList interaction', () => {
     expect(recover).toHaveBeenCalledOnce();
   });
 
-  it('목록이 비어도 지도에서 고른 곳은 고정한다', () => {
-    render(<PlaceList {...baseProps} places={[]} pinned={selected} onUnpin={() => undefined} />);
-    expect(screen.getByText('지도에서 고른 곳')).toBeInTheDocument();
-    expect(screen.getByText('선택 가게')).toBeInTheDocument();
+  it('고른 가게를 목록에서 현재 항목으로 표시한다', () => {
+    render(<PlaceList {...baseProps} places={[selected]} selectedPlaceId="1" />);
+    expect(screen.getByRole('button', { name: /선택 가게/ })).toHaveAttribute('aria-current', 'true');
   });
 });

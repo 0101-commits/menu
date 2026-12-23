@@ -21,19 +21,19 @@ describe('DataPanel', () => {
     expect(screen.getByText(/3개 기록/)).toBeInTheDocument();
   });
 
-  it('내보내기와 가져오기 결과를 알린다', async () => {
+  it('저장과 불러오기 결과를 알린다', async () => {
     const user = userEvent.setup();
     const onExport = vi.fn();
     const onImport = vi.fn(() => ({ imported: 1, updated: 2, kept: 3, total: 6 }));
     render(<DataPanel open onClose={() => undefined} meta={meta} visitCount={0} onExport={onExport} onImport={onImport} />);
 
-    await user.click(screen.getByRole('button', { name: '내보내기' }));
+    await user.click(screen.getByRole('button', { name: '파일로 저장' }));
     expect(onExport).toHaveBeenCalledOnce();
 
-    const input = screen.getByLabelText('가져오기');
+    const input = screen.getByLabelText('파일 불러오기');
     await user.upload(input, new File(['{}'], 'visits.json', { type: 'application/json' }));
     expect(onImport).toHaveBeenCalledWith('{}');
-    expect(await screen.findByText(/새 기록 1개 · 갱신 2개 · 유지 3개/)).toBeInTheDocument();
+    expect(await screen.findByText(/새 기록 1개, 갱신 2개, 유지 3개/)).toBeInTheDocument();
   });
 
   it('수집일과 평점 갱신일을 따로 보여 주고, 기록이 없으면 안내한다', () => {

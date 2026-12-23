@@ -98,10 +98,10 @@ export function openStatus(hours: string[] | undefined, now = new Date(), hoursD
   if (resting) {
     return resting.end >= end
       ? { state: 'closed', text: '영업 종료' }
-      : { state: 'break', text: `브레이크타임 · ${fmt(resting.end)}에 다시 엽니다` };
+      : { state: 'break', text: `브레이크타임, ${fmt(resting.end)}에 다시 열어요` };
   }
   const soon = t.breaks.find((b) => b.start > nowMin && b.start - nowMin <= 60 && b.start < end);
-  if (soon) return { state: 'closing-soon', text: `곧 브레이크타임 · ${fmt(soon.start)}부터` };
+  if (soon) return { state: 'closing-soon', text: `곧 브레이크타임, ${fmt(soon.start)}부터` };
 
   return { state: end - nowMin <= 60 ? 'closing-soon' : 'open', text: statusText(nowMin, t.end) };
 }
@@ -109,7 +109,7 @@ export function openStatus(hours: string[] | undefined, now = new Date(), hoursD
 function statusText(nowMin: number, endMin: number): string {
   const label = `${fmt(endMin)}까지`;
   const remain = endMin >= nowMin ? endMin - nowMin : endMin + 24 * 60 - nowMin;
-  return remain <= 60 ? `곧 마감 · ${label}` : `영업 중 · ${label}`;
+  return remain <= 60 ? `곧 마감, ${label}` : `영업 중, ${label}`;
 }
 
 function fmt(min: number): string {

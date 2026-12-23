@@ -9,22 +9,10 @@ const mockPlace = vi.hoisted(() => ({
 }));
 
 vi.mock('./components/MapView', () => ({ MapView: () => <div data-testid="map">지도</div> }));
-vi.mock('./components/CategoryBar', () => ({ CategoryBar: () => null }));
-vi.mock('./components/RegionPicker', () => ({
-  RegionPicker: () => null,
-  regionLabelOf: () => null,
-}));
-vi.mock('./components/ListToolbar', () => ({
-  ListToolbar: (props: { query: string; onQueryChange: (value: string) => void; onSubmit: () => void }) => (
-    <form onSubmit={(event) => { event.preventDefault(); props.onSubmit(); }} role="search">
-      <label htmlFor="test-search">지역, 가게, 메뉴 검색</label>
-      <input id="test-search" type="search" value={props.query} onChange={(event) => props.onQueryChange(event.target.value)} />
-    </form>
-  ),
-}));
 vi.mock('./lib/data', () => ({
   loadPlaces: vi.fn(async () => [mockPlace]),
   loadRatings: vi.fn(async () => ({ '1': { naver: { score: 4.5, visitors: 10, blogs: 0 } } })),
+  loadDetails: vi.fn(async () => ({})),
   loadMeta: vi.fn(async () => ({
     version: 1,
     generatedAt: '2026-09-21T00:00:00.000Z',
@@ -39,11 +27,12 @@ import App from './App';
 describe('App integration', () => {
   beforeEach(() => window.history.replaceState({}, '', '/menu/'));
 
-  it('장소를 로드하고 데이터 패널을 연다', async () => {
+  it('메뉴에서 파일로 저장 화면을 연다', async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText('테스트 식당')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '데이터와 방문 기록' }));
+    await user.click(screen.getByRole('button', { name: '메뉴 열기' }));
+    await user.click(screen.getByRole('button', { name: /파일로 저장/ }));
     expect(screen.getByRole('dialog', { name: '데이터와 방문 기록' })).toBeInTheDocument();
   });
 
@@ -51,17 +40,27 @@ describe('App integration', () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText('테스트 식당')).toBeInTheDocument();
-    await user.type(screen.getByRole('searchbox', { name: '지역, 가게, 메뉴 검색' }), '없는가게');
-    expect(await screen.findByText('찾는 맛집이 없습니다', {}, { timeout: 1500 })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '검색어 지우기' }));
+    await user.type(screen.getByRole('searchbox', { name: '장소, 지역, 메뉴 검색' }), '없는가게');
+    await waitFor(() => expect(screen.queryByText('테스트 식당')).not.toBeInTheDocument(), { timeout: 1500 });
+    // 입력칸의 지우기와 빈 목록의 회복 버튼, 둘 다 같은 일을 한다.
+    await user.click(screen.getAllByRole('button', { name: '검색어 지우기' })[0]);
     await waitFor(() => expect(screen.getByText('테스트 식당')).toBeInTheDocument());
   });
 
-  it('오늘 뭐 먹지를 열면 영업 중인 곳이 없을 때 안내한다', async () => {
+  it('가게를 한 번 누르면 가게 정보가 바로 열린다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /테스트 식당/ }));
+    expect(await screen.findByRole('button', { name: '가게 정보 닫기' })).toBeInTheDocument();
+    expect(screen.queryByText(/예약|길 ?찾기/)).not.toBeInTheDocument();
+  });
+
+  it('위치를 쓸 수 없으면 지금 갈 곳 추천이 까닭과 다시 찾기를 보인다', async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(await screen.findByText('테스트 식당')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '오늘 뭐 먹지' }));
-    expect(await screen.findByText('지금 영업 중인 곳이 없어요. 필터를 넓혀 보세요.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '메뉴 열기' }));
+    await user.click(screen.getByRole('button', { name: /지금 갈 곳 추천/ }));
+    expect(await screen.findByRole('button', { name: '현재 위치 다시 찾기' })).toBeInTheDocument();
   });
 });

@@ -13,55 +13,28 @@ interface Options {
   onSelect: (place: Place | null) => void;
   onBoundsChange: (visible: Place[], center: { lat: number; lng: number }, level: number) => void;
   onClearDiscovery: () => void;
+  /** 지도에 남긴 가게. 가린 가게는 「이 근처」 목록에도 넣지 않는다. */
+  visibleIds: ReadonlySet<string> | null;
 }
 
-export function useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery }: Options) {
+export function useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery, visibleIds }: Options) {
   const mapEl = useRef<HTMLDivElement>(null);
   const kakaoRef = useRef<KakaoNS | null>(null);
   const mapRef = useRef<KakaoObject | null>(null);
   const imagesRef = useRef<MarkerImages | null>(null);
   const dotLayerRef = useRef<DotLayer | null>(null);
-  const placeById = useRef(new Map<string, Place>());
-  const markerByPlaceId = useRef(new Map<string, KakaoObject>());
   const circleRef = useRef<KakaoObject | null>(null);
   const suppressClick = useRef(false);
   const initialRef = useRef(initialView);
-  const callbacks = useRef({ onSelect, onBoundsChange, places, onClearDiscovery });
-  callbacks.current = { onSelect, onBoundsChange, places, onClearDiscovery };
+  const callbacks = useRef({ onSelect, onBoundsChange, places, onClearDiscovery, visibleIds });
+  callbacks.current = { onSelect, onBoundsChange, places, onClearDiscovery, visibleIds };
 
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [nearby, setNearby] = useState<Place[] | null>(null);
 
-  const runtime = useMemo<MapRuntime>(() => {
-    const select = (place: Place) => {
-      setNearby(null);
-      callbacks.current.onClearDiscovery();
-      callbacks.current.onSelect(place);
-    };
-    return {
-      mapEl, kakaoRef, mapRef, imagesRef, dotLayerRef, placeById, markerByPlaceId,
-      circleRef, suppressClick,
-      // 가게 대부분은 캔버스(dotLayer)에 그린다. 카카오 마커는 번호 핀·선택 핀처럼 따로 띄울 때만
-      // 그 자리에서 만든다 — 4,084개를 미리 만들면 그것만으로 첫 화면이 무거워진다.
-      markerFor: (place: Place) => {
-        const kakao = kakaoRef.current;
-        if (!kakao) return null;
-        let marker = markerByPlaceId.current.get(place.placeId);
-        if (!marker) {
-          marker = new kakao.maps.Marker({ position: new kakao.maps.LatLng(place.lat, place.lng), title: place.name });
-          kakao.maps.event.addListener(marker, 'click', () => {
-            suppressClick.current = true;
-            // SDK 가 마커 클릭 뒤 지도 클릭을 이미 막으므로 플래그가 소비되지 않을 수 있다.
-            // 남겨 두면 번호 핀을 누른 다음의 첫 점 탭이 삼켜진다 — 같은 이벤트가 끝나면 푼다.
-            setTimeout(() => { suppressClick.current = false; }, 0);
-            select(place);
-          });
-          markerByPlaceId.current.set(place.placeId, marker);
-        }
-        return marker;
-      },
-    };
-  }, []);
+  const runtime = useMemo<MapRuntime>(() => ({
+    mapEl, kakaoRef, mapRef, imagesRef, dotLayerRef, circleRef, suppressClick,
+  }), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -80,7 +53,6 @@ export function useBaseMap({ places, initialView, onSelect, onBoundsChange, onCl
           level: view?.z ?? 7,
         });
         mapRef.current = map;
-        placeById.current = new Map(places.map((place) => [place.placeId, place]));
         // 숫자 묶음(클러스터)은 쓰지 않는다. 축소해도 가게마다 제자리에 점으로 찍혀야
         // "어디에 몰려 있는지" 가 보인다(네이버 지도 방식).
         const dots = createDotLayer(kakao, map, mapEl.current, places);
@@ -96,7 +68,8 @@ export function useBaseMap({ places, initialView, onSelect, onBoundsChange, onCl
           const lat = event.latLng.getLat();
           const lng = event.latLng.getLng();
           const radius = nearbyRadiusForLevel(map.getLevel());
-          const hits = callbacks.current.places.filter((place) => distanceM(lat, lng, place.lat, place.lng) < radius);
+          const hits = callbacks.current.places.filter((place) =>
+            (callbacks.current.visibleIds?.has(place.placeId) ?? true) && distanceM(lat, lng, place.lat, place.lng) < radius);
           if (hits.length) { setNearby(hits.slice(0, 12)); return; }
           setNearby(null);
           callbacks.current.onSelect(null);

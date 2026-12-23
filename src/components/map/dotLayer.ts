@@ -1,62 +1,116 @@
 import type { Place } from '../../types';
 import type { KakaoNS } from '../../lib/kakao';
-import { colorOf } from '../../lib/categories';
+import { ALL_GROUPS, groupOfPlace, type CategoryGroup } from '../../lib/categories';
 import { markerTier, type MarkerTier } from '../../lib/map-geometry';
+import { LABEL_H, PIN_R, labelBox, layoutPins, type PinShape } from '../../lib/pin-layout';
 import type { KakaoObject } from './types';
 
-// markerImages.ts 의 핀과 같은 경로(viewBox 24×34). 가까이서는 캔버스도 같은 핀을 그린다.
-const PIN_PATH = 'M12 1C6.2 1 1.5 5.7 1.5 11.5c0 7.9 9.2 19.6 10.1 20.8.2.3.6.3.8 0C13.3 31.1 22.5 19.4 22.5 11.5 22.5 5.7 17.8 1 12 1z';
 /** 화면 밖으로 미리 칠해 두는 폭(px). 이만큼 끌기 전에는 다시 칠하지 않는다. */
 const MARGIN = 256;
 /** 점 반지름과 흰 테두리 두께 */
-const DOT: Record<Exclude<MarkerTier, 'pin'>, { r: number; line: number }> = {
-  dot: { r: 7, line: 2 },
-  dotSmall: { r: 5, line: 1.5 },
+const DOT: Record<MarkerTier, { r: number; line: number }> = {
+  pin: { r: 6, line: 2 },
+  dotSmall: { r: 4.5, line: 1.5 },
 };
 /** 손가락은 점보다 굵다. 점 바깥으로 이만큼까지는 그 점을 누른 것으로 본다. */
-const TOUCH_SLOP = 8;
+const TOUCH_SLOP = 10;
+const FONT = '-apple-system, "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
+const NAME_FONT = `600 13px ${FONT}`;
+const NAME_MAX = 9;
+/** 이름표 안쪽 여백. 핀 원과 맞닿는 쪽이 넓다. */
+const LABEL_PAD = { near: 9, far: 9, gap: 5 };
+
+/** 음식 아이콘을 캔버스에 찍을 그림으로. SVG 라 화면 배율이 커도 또렷하다. */
+function iconImage(group: CategoryGroup, onLoad: () => void): HTMLImageElement {
+  const image = new Image();
+  image.onload = onLoad;
+  image.src = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="${group.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${group.icon}</svg>`,
+  )}`;
+  return image;
+}
 
 export interface DotLayer {
-  setFilter(categories: string[]): void;
-  /** 번호 핀·선택 핀처럼 카카오 마커로 따로 올린 가게. 캔버스에서는 빼야 두 번 그려지지 않는다. */
+  /** 지도에 남길 가게. null 이면 전부다. */
+  setVisible(placeIds: ReadonlySet<string> | null): void;
+  /** 종합 평점. 가게 목록보다 늦게 도착하므로 나중에 넣는다. 이름표에 적고, 겹칠 때 누가 이길지도 정한다. */
+  setScores(scores: ReadonlyMap<string, number>): void;
+  /** 고른 가게처럼 따로 올린 핀. 캔버스에서는 빼야 두 번 그려지지 않는다. */
   setHidden(placeIds: Set<string>): void;
   /**
-   * 그 좌표에 그려진 가게. 핀은 위에 보이는 하나, 점은 손가락 여유 안의 것을 가까운 순으로.
+   * 그 좌표에 그려진 가게. 핀과 이름표는 그 하나, 점은 손가락 여유 안의 것을 가까운 순으로.
    * direct = 점·핀을 정확히 눌렀다(여럿이 걸려도 첫째를 고르면 된다).
    */
   hitTest(latLng: KakaoObject): { places: Place[]; direct: boolean };
 }
 
 /**
- * 저장한 가게 전부를 캔버스 한 장에 그린다 — 숫자 묶음 없이, 멀리서는 점·가까이서는 핀으로.
+ * 저장한 가게 전부를 캔버스 한 장에 그린다. 숫자 묶음 없이, 점수 높은 곳은 아이콘과 이름표로 나머지는 점으로.
  *
  * 카카오 마커 4,084개를 DOM 으로 올리면 확대 한 단계마다 위치 계산이 수천 번 돌아 CPU 4배 감속에서
  * 1~2초씩 멈췄다(숫자 묶음 클러스터는 다시 묶느라 7~15초로 더 느렸다). 캔버스는 화면 근처 것만
  * 다시 칠하면 되고, 끄는 동안에는 지도 판과 함께 그냥 따라 움직인다.
- * 그리는 층은 graphicsLayer — 카카오 마커·말풍선(overlayLayer)보다 아래라 번호 핀이 점에 안 덮인다.
+ * 그리는 층은 graphicsLayer — 카카오 마커·말풍선(overlayLayer)보다 아래라 고른 핀이 점에 안 덮인다.
  */
 export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTMLElement, places: Place[]): DotLayer {
-  // 북쪽부터 칠해야 남쪽 핀이 위에 겹친다(카카오 마커와 같은 겹침 순서).
-  const items = [...places]
-    .sort((a, b) => b.lat - a.lat)
+  const items = places
     .map((place) => {
       // 카카오 판 좌표는 레벨마다 WCONG 좌표의 1차식이다. WCONG 을 한 번만 구해 두고, 칠할 때는
       // 화면 기준점 둘로 식을 세워 곱셈으로 옮긴다 — SDK 좌표 변환을 가게마다 부르면 칠하기 한 번이
       // CPU 4배 감속에서 100~500ms 걸렸다. (화면 근처 오차 0.5px 이하, 400km 밖은 5px — 어차피 안 그린다)
       const latLng = new kakao.maps.LatLng(place.lat, place.lng);
       const coords = latLng.toCoords();
-      return { place, latLng, cx: coords.getX() as number, cy: coords.getY() as number, color: colorOf(place.category), x: 0, y: 0, drawn: false };
+      return { place, latLng, cx: coords.getX() as number, cy: coords.getY() as number, group: groupOfPlace(place), score: undefined as number | undefined, name: place.name.length > NAME_MAX ? `${place.name.slice(0, NAME_MAX)}…` : place.name, nameWidth: 0, labelWidth: 0, x: 0, y: 0, shape: null as PinShape | null };
     });
-  const pin = new Path2D(PIN_PATH);
   const canvas = document.createElement('canvas');
   canvas.style.position = 'absolute';
   canvas.style.pointerEvents = 'none';
   const ctx = canvas.getContext('2d');
-  let categories: string[] = [];
+  let visible: ReadonlySet<string> | null = null;
   let hidden = new Set<string>();
   let dirty = true;
   let frame = 0;
   let painted = { level: -1, left: 0, top: 0, width: 0, height: 0, refX: 0, refY: 0 };
+
+  const icons = new Map(ALL_GROUPS.map((group) => [group.key, iconImage(group, () => redraw())]));
+
+  const drawPin = (c: CanvasRenderingContext2D, item: (typeof items)[number]) => {
+    const { x, y, group, shape } = item;
+    c.save();
+    c.shadowColor = 'rgba(22,30,42,.28)';
+    c.shadowBlur = 5;
+    c.shadowOffsetY = 1.5;
+    if (shape === 'right' || shape === 'left') {
+      const box = labelBox(x, y, item.labelWidth, shape);
+      c.fillStyle = '#fff';
+      c.beginPath();
+      c.roundRect(box.l, box.t, box.r - box.l, LABEL_H, LABEL_H / 2);
+      c.fill();
+      c.shadowColor = 'transparent';
+      c.font = NAME_FONT;
+      c.textBaseline = 'middle';
+      const start = box.l + (shape === 'right' ? LABEL_PAD.near : LABEL_PAD.far);
+      c.fillStyle = '#16191D';
+      c.fillText(item.name, start, y + 0.5);
+      if (item.score != null) {
+        c.fillStyle = '#4B5563';
+        c.fillText(item.score.toFixed(1), start + item.nameWidth + LABEL_PAD.gap, y + 0.5);
+      }
+      c.shadowColor = 'rgba(22,30,42,.28)';
+    }
+    c.fillStyle = '#fff';
+    c.beginPath();
+    c.arc(x, y, PIN_R, 0, Math.PI * 2);
+    c.fill();
+    c.shadowColor = 'transparent';
+    c.fillStyle = group.tint;
+    c.beginPath();
+    c.arc(x, y, PIN_R - 2.5, 0, Math.PI * 2);
+    c.fill();
+    const icon = icons.get(group.key);
+    if (icon?.complete && icon.naturalWidth) c.drawImage(icon, x - 10, y - 10, 20, 20);
+    c.restore();
+  };
 
   const paint = (projection: KakaoObject, left: number, top: number, width: number, height: number, level: number) => {
     if (!ctx) return;
@@ -89,37 +143,47 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
     const ox = pa.x - sx * ca.getX() - left;
     const oy = pa.y - sy * ca.getY() - top;
     const tier = markerTier(level);
+    const shown: typeof items = [];
     for (const item of items) {
-      item.drawn = false;
+      item.shape = null;
       if (hidden.has(item.place.placeId)) continue;
-      if (categories.length && !categories.includes(item.place.category)) continue;
+      if (visible && !visible.has(item.place.placeId)) continue;
       const x = sx * item.cx + ox;
       const y = sy * item.cy + oy;
-      if (x < -16 || y < -16 || x > width + 16 || y > height + 40) continue;
+      if (x < -16 || y < -16 || x > width + 16 || y > height + 16) continue;
       item.x = x;
       item.y = y;
-      item.drawn = true;
-      ctx.fillStyle = item.color;
-      if (tier === 'pin') {
-        ctx.save();
-        ctx.translate(x - 12, y - 34);
-        ctx.lineWidth = 2;
-        ctx.fill(pin);
-        ctx.stroke(pin);
-        ctx.beginPath();
-        ctx.arc(12, 11.5, 4, 0, Math.PI * 2);
-        ctx.fillStyle = '#fff';
-        ctx.fill();
-        ctx.restore();
-      } else {
-        const { r, line } = DOT[tier];
-        ctx.lineWidth = line;
-        ctx.beginPath();
-        ctx.arc(x, y, r - line / 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
+      item.shape = 'dot';
+      shown.push(item);
     }
+
+    if (tier === 'pin') {
+      ctx.font = NAME_FONT;
+      for (const item of shown) {
+        if (item.nameWidth) continue;
+        item.nameWidth = ctx.measureText(item.name).width;
+        const score = item.score == null ? 0 : ctx.measureText(item.score.toFixed(1)).width + LABEL_PAD.gap;
+        item.labelWidth = item.nameWidth + score + LABEL_PAD.near + LABEL_PAD.far;
+      }
+      // 칠할 때마다 순서가 같아야 이름표가 깜빡이지 않는다. 점수가 같으면 번호로 정한다.
+      shown.sort((p, q) => (q.score ?? -1) - (p.score ?? -1) || p.place.id - q.place.id);
+      const shapes = layoutPins(shown);
+      shown.forEach((item, i) => { item.shape = shapes[i]; });
+    }
+
+    // 점을 먼저, 핀을 나중에. 낮은 점수부터 칠해 높은 점수가 위에 온다.
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const item = shown[i];
+      if (item.shape !== 'dot') continue;
+      const { r, line } = DOT[tier];
+      ctx.fillStyle = item.group.color;
+      ctx.lineWidth = line;
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, r - line / 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (let i = shown.length - 1; i >= 0; i--) if (shown[i].shape !== 'dot') drawPin(ctx, shown[i]);
     const ref = items.length ? projection.pointFromCoords(items[0].latLng) : { x: 0, y: 0 };
     painted = { level, left, top, width, height, refX: ref.x, refY: ref.y };
     dirty = false;
@@ -185,7 +249,23 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
   };
 
   return {
-    setFilter(next) { categories = next; redraw(); },
+    setVisible(next) {
+      // 지도를 멈출 때마다 같은 묶음이 다시 들어온다. 바뀐 게 없으면 다시 칠하지 않는다.
+      if (next === visible || (next && visible && next.size === visible.size && [...next].every((id) => visible!.has(id)))) return;
+      visible = next;
+      redraw();
+    },
+    setScores(scores) {
+      let changed = false;
+      for (const item of items) {
+        const score = scores.get(item.place.placeId);
+        if (score === item.score) continue;
+        item.score = score;
+        item.nameWidth = 0;
+        changed = true;
+      }
+      if (changed) redraw();
+    },
     setHidden(next) {
       // 지도를 멈출 때마다 같은 묶음이 다시 들어온다. 바뀐 게 없으면 다시 칠하지 않는다.
       if (next.size === hidden.size && [...next].every((id) => hidden.has(id))) return;
@@ -199,23 +279,20 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
       const point = projection.pointFromCoords(latLng);
       const x = point.x - painted.left;
       const y = point.y - painted.top;
-      const tier = markerTier(painted.level);
-      if (tier === 'pin') {
-        // 핀 머리(그린 원 반지름 10.5 + 여유) 또는 꼬리. 겹치면 나중에 칠한(위에 보이는) 핀.
-        let top: Place | null = null;
-        for (const item of items) {
-          if (!item.drawn) continue;
-          const dx = x - item.x;
-          const dy = y - (item.y - 22.5);
-          if (dx * dx + dy * dy <= 12 * 12 || (Math.abs(dx) <= 5 && y >= item.y - 22 && y <= item.y + 2)) top = item.place;
+      // 핀과 이름표가 점보다 위에 그려져 있으므로 먼저 본다. 서로 겹치지 않게 세웠으니 하나뿐이다.
+      for (const item of items) {
+        if (!item.shape || item.shape === 'dot') continue;
+        const onIcon = (x - item.x) ** 2 + (y - item.y) ** 2 <= (PIN_R + 4) ** 2;
+        const box = item.shape === 'icon' ? null : labelBox(item.x, item.y, item.labelWidth, item.shape);
+        if (onIcon || (box && x >= box.l && x <= box.r && y >= box.t - 6 && y <= box.b + 6)) {
+          return { places: [item.place], direct: true };
         }
-        return { places: top ? [top] : [], direct: !!top };
       }
-      const { r } = DOT[tier];
+      const { r } = DOT[markerTier(painted.level)];
       const reach = r + TOUCH_SLOP;
       const near: { place: Place; d: number }[] = [];
       for (const item of items) {
-        if (!item.drawn) continue;
+        if (item.shape !== 'dot') continue;
         const d = (x - item.x) ** 2 + (y - item.y) ** 2;
         if (d <= reach * reach) near.push({ place: item.place, d });
       }

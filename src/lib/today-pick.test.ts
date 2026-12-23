@@ -17,7 +17,7 @@ const list: Place[] = [
 ];
 const scoreOf: Record<string, number> = { 1: 4.9, 2: 4.8, 3: 4.7, 4: 4.6, 5: 4.5, 6: 4.4, 7: 4.95, 8: 4.3, 9: 4.2, 10: 4.1 };
 const ratings: RatingsMap = Object.fromEntries(list.map((p) => [p.placeId, {
-  naver: { score: scoreOf[p.placeId], visitors: 500, blogs: 0, keywords: p.placeId === '1' ? [{ t: '혼밥하기 좋아요', n: 3 }] : [] },
+  naver: { score: scoreOf[p.placeId], visitors: 500, blogs: 0, keywords: p.placeId === '1' ? [{ t: '혼밥하기 좋아요', n: 120 }] : [] },
   ...OPEN,
 }]));
 // 7: 방문했고 평가는 별로 / 8: 지금 닫음 / 9: 브레이크 / 2: 방문 + 또 갈래
@@ -29,12 +29,15 @@ const visits: Visits = {
   '10': { at: '2026-11-01T00:00:00.000Z' },
 };
 
+// 평균 10% 를 꼽는 키워드. 1번 가게는 24% 라 두 배 넘게 꼽혔다.
+const rates = new Map([['혼밥하기 좋아요', 0.1]]);
+
 // 결정적 난수.
 const seeded = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
 const run = (seed: number, extra = {}) => pickToday({ places: list, ratings, means, visits, now, rng: seeded(seed), ...extra });
 
 describe('pickToday', () => {
-  it('후보: 영업 중이고 폐업 아니며, 가 본 곳은 또 갈래만', () => {
+  it('후보: 영업 중이고 폐업 아니며, 가 본 곳은 또 갈래요만', () => {
     expect(eligiblePlaces({ places: list, ratings, visits, now }).map((p) => p.placeId).sort())
       .toEqual(['1', '2', '3', '4', '5']);
   });
@@ -73,12 +76,44 @@ describe('pickToday', () => {
   });
 
   it('이유 줄은 실제로 계산한 조건만 적는다', () => {
-    const only1 = pickToday({ places: [list[0]], ratings, means, visits, now });
-    expect(only1[0].reason).toBe('영업 중, 안 가본 곳, 혼밥하기 좋아요');
+    const only1 = pickToday({ places: [list[0]], ratings, means, visits, rates, now });
+    expect(only1[0].reason).toBe('혼밥하기 좋아요 120명');
     const again = pickToday({ places: [list[1]], ratings, means, visits, now });
-    expect(again[0].reason).toBe('영업 중, 또 갈래');
-    expect(again[0].reason).not.toMatch(/안 가본 곳|km|\d+m/);
-    const near = pickToday({ places: [list[2]], ratings, means, visits, now, userLocation: { lat: 37.5, lng: 127 } });
-    expect(near[0].reason).toMatch(/^영업 중, 안 가본 곳, \d+(\.\d)?(km|m)$/);
+    expect(again[0].reason).toBe('「또 갈래요」로 남긴 곳');
+    const none = pickToday({ places: [list[2]], ratings, means, visits, now });
+    expect(none[0].reason).toBe('');
+    const near = pickToday({ places: [list[2], list[4]], ratings, means, visits, now, origin: { lat: 37.5, lng: 127 } });
+    expect(near.map((p) => p.reason).sort()).toEqual(['', expect.stringMatching(/^2곳 중 가장 가까움, \d+m$/)]);
+  });
+
+  it('같은 이유를 두 가게에 쓰지 않는다', () => {
+    const both: RatingsMap = {
+      1: { ...ratings['1'] },
+      3: { ...ratings['1'], menus: [{ name: '국밥', price: 9000 }] },
+    };
+    const picks = pickToday({ places: [list[0], list[2]], ratings: both, means, visits, rates, now, rng: () => 0 });
+    expect(picks.map((p) => p.reason)).toEqual(['혼밥하기 좋아요 120명', '국밥 9,000원']);
+  });
+
+  it('음식 종류가 겹치지 않게 고르고, 식사 시간에는 카페를 뺀다', () => {
+    const kinds = ['한식', '한식', '한식', '한식', '카페', '양식', '구이'];
+    const mixed = kinds.map((category, i) => mk(String(200 + i), 0, { category }));
+    const r: RatingsMap = Object.fromEntries(mixed.map((p, i) => [p.placeId, { naver: { score: 4.9 - i * 0.1, visitors: 500, blogs: 0 }, ...OPEN }]));
+    for (let seed = 1; seed <= 20; seed++) {
+      const got = pickToday({ places: mixed, ratings: r, means, visits: {}, now, rng: seeded(seed) }).map((p) => p.place.category).sort();
+      expect(got).toEqual(['구이', '양식', '한식']);
+    }
+    const afternoon = new Date('2026-12-11T06:00:00Z'); // 15시
+    expect(eligiblePlaces({ places: mixed, ratings: r, visits: {}, now: afternoon })).toHaveLength(7);
+  });
+
+  it('방금 보여 준 곳은 다른 후보가 충분하면 뺀다', () => {
+    const first = run(3).map((p) => p.place.placeId);
+    const many = Array.from({ length: 12 }, (_, i) => mk(String(300 + i), 0));
+    const r: RatingsMap = Object.fromEntries(many.map((p) => [p.placeId, { ...OPEN }]));
+    const a = pickToday({ places: many, ratings: r, means, visits: {}, now, rng: seeded(1) }).map((p) => p.place.placeId);
+    const b = pickToday({ places: many, ratings: r, means, visits: {}, now, rng: seeded(1), exclude: new Set(a) }).map((p) => p.place.placeId);
+    expect(b.some((id) => a.includes(id))).toBe(false);
+    expect(run(3, { exclude: new Set(first) })).toHaveLength(3);
   });
 });

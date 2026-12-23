@@ -40,3 +40,65 @@
     display: none;
   }
 }
+
+@layer base {
+  /* 메뉴의 「글자 크게」 */
+  html.matpin-large {
+    font-size: 18.5px;
+  }
+}
+
+@layer components {
+  /* 지도 위 핀. 카카오 지도는 늘 밝으므로 다크에서도 같은 색을 쓴다.
+     카카오가 좌표에 왼쪽 위 모서리를 맞추므로, 원의 한가운데가 좌표에 오도록 옮긴다. */
+  .matpin-selected {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    transform: translate(-50%, -24px);
+    white-space: nowrap;
+  }
+  .matpin-selected-icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border: 3px solid #c8362a;
+    border-radius: 50%;
+    box-shadow: 0 3px 10px rgba(22, 30, 42, 0.35);
+  }
+  .matpin-selected-name {
+    max-width: 220px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 3px 11px;
+    border-radius: 999px;
+    background: #c8362a;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 20px;
+  }
+  .matpin-me {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    transform: translate(-50%, -50%);
+    border: 3px solid #fff;
+    border-radius: 50%;
+    background: #1f6fd6;
+    box-shadow: 0 0 0 7px rgba(31, 111, 214, 0.2), 0 1px 4px rgba(22, 30, 42, 0.4);
+  }
+}
+
+@layer utilities {
+  @keyframes matpin-fade { from { opacity: 0; } }
+  @keyframes matpin-slide { from { transform: translateX(-100%); } }
+  .matpin-fade { animation: matpin-fade 0.18s ease-out; }
+  .matpin-slide { animation: matpin-slide 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+  @media (prefers-reduced-motion: reduce) {
+    .matpin-fade, .matpin-slide { animation: none; }
+  }
+}
