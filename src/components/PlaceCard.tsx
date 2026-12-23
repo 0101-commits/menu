@@ -40,7 +40,7 @@ export const STATE_CLASS: Record<string, string> = {
 export function PlaceCard({
   place, ratings, distanceKm, selected = false, onDetail, means, showGoogle, ratingsLoading = false, visited = false, verdict, reason, action,
 }: Props) {
-  const status = openStatus(ratings?.hours, undefined, ratings?.hoursDay);
+  const status = openStatus(place.closed ? undefined : ratings?.hours, undefined, ratings?.hoursDay);
   const sum = summarize(ratings, means);
   const rows = ratingRows(place, ratings, showGoogle)
     .filter((row) => row.score != null || row.state === '비공개')

@@ -143,7 +143,7 @@ export function PlaceSheet({
   const k = ratings?.kakao;
   const n = ratings?.naver;
   const sum = summarize(ratings, means);
-  const status = openStatus(ratings?.hours, undefined, ratings?.hoursDay);
+  const status = openStatus(place.closed ? undefined : ratings?.hours, undefined, ratings?.hoursDay);
   const price = formatPrice(k?.price);
   const rank = rankLabel(k?.rank);
 

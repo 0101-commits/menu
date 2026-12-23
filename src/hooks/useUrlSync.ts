@@ -39,6 +39,7 @@ export function useUrlSync({
 }: Options) {
   const lastPlaceRef = useRef<string | undefined>(initial.place);
   const pushedRef = useRef(false);
+  const latestRef = useRef<AppState>(initial);
 
   useEffect(() => {
     const place = detailPlace?.placeId;
@@ -48,7 +49,7 @@ export function useUrlSync({
     lastPlaceRef.current = place;
     if (opened) pushedRef.current = true;
     if (!place) pushedRef.current = false;
-    writeUrl({
+    const state = {
       near: near?.label,
       ll: near ? { lat: near.lat, lng: near.lng } : undefined,
       r: near ? radius : undefined,
@@ -66,7 +67,9 @@ export function useUrlSync({
       c: mapCenter ?? undefined,
       z: mapLevel ?? undefined,
       follow: follow ? undefined : false,
-    }, opened ? 'push' : 'replace');
+    };
+    latestRef.current = state;
+    writeUrl(state, opened ? 'push' : 'replace');
     // region은 아직 URL 스키마에 없지만 변경 시 현재 URL을 다시 정규화한다.
     void region;
   }, [near, radius, categories, textFilter, sort, openOnly, minScore, unvisitedOnly, againOnly, situations, detailPlace,
@@ -82,6 +85,9 @@ export function useUrlSync({
         setSelectedPlace(hit);
         if (!desktop) setSnap('half');
       } else setSelectedPlace(null);
+      // 되돌아간 주소에는 그사이 바꾼 조건이 없다. 가게만 주소를 따르고 조건은 지금 것으로 다시 적는다.
+      // 그러지 않으면 필터를 닫은 뒤 새로고침했을 때 방금 고른 조건이 사라진다.
+      writeUrl({ ...latestRef.current, place: hit?.placeId }, 'replace');
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);

@@ -262,6 +262,16 @@ export default function App() {
   // 위치 검색이 바뀌면 그쪽 범위가 지도를 이끈다.
   useEffect(() => { setFitFocus(null); }, [search.focus]);
 
+  // 찾은 가게가 지금 지도에 하나도 없으면 그 가게들이 보이는 곳으로 옮긴다.
+  const [searchedAt, setSearchedAt] = useState(0);
+  useEffect(() => {
+    const found = search.allFiltered;
+    if (!searchedAt || search.near || search.filtered.length || !found.length || found.length > 50) return;
+    setFitFocus({ lat: found[0].lat, lng: found[0].lng, radius: 0, key: searchedAt, fit: found.map((p) => ({ lat: p.lat, lng: p.lng })) });
+    // 검색을 누른 때에만. 지도를 미는 동안에는 끌고 가지 않는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchedAt]);
+
   const filterCount = (search.minScore != null ? 1 : 0) + (search.unvisitedOnly ? 1 : 0) + (search.againOnly ? 1 : 0)
     + search.situations.length + (search.region.sido ? 1 : 0) + (discovery.discover ? 1 : 0) + (search.scope === 'all' ? 1 : 0);
   const sortLabel = search.sort === 'distance' ? '가까운 순' : search.sort === 'rating' ? '평점 높은 순' : '리뷰 많은 순';
@@ -273,7 +283,7 @@ export default function App() {
     <SearchBar
       query={search.query}
       onQueryChange={search.handleQueryChange}
-      onSubmit={() => { void search.runSearch(); if (!layout.desktop) { if (map.detailPlace) closeDetail(); layout.setSnap('half'); } }}
+      onSubmit={() => { void search.runSearch().then(() => setSearchedAt(Date.now())); if (!layout.desktop) { if (map.detailPlace) closeDetail(); layout.setSnap('half'); } }}
       onClear={() => { search.handleQueryChange(''); search.clearSearch(); }}
       onMenu={() => openOverlay('menu')}
       busy={search.geocoding}
@@ -376,7 +386,7 @@ export default function App() {
             <header className="shrink-0 px-5 pt-1 pb-2">
               <div className="flex items-center justify-between gap-2 min-h-11">
                 <h1 className="m-0 text-[1.0625rem] font-bold text-fg truncate tabular-nums" aria-live="polite" aria-atomic="true">
-                  {spotlight ? '골라 온' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한 곳 전체' : '이 지도에 저장한'} {listed.length.toLocaleString()}곳
+                  {spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한 곳 전체' : '이 지도에 저장한'} {listed.length.toLocaleString()}곳
                 </h1>
                 {spotlight ? (
                   <button type="button" data-nodrag className={`${TEXT_BUTTON} -mr-2 shrink-0`} onClick={() => setSpotlight(null)}>모두 보기</button>

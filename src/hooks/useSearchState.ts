@@ -95,7 +95,10 @@ export function useSearchState({
     if (!text) { setNear(null); setTextFilter(''); setRegion(EMPTY_REGION); return; }
 
     const looksLikePlace = /(역|공원|대학교|터미널|공항|시장|광장|타워|스퀘어)$/.test(text);
-    if (!looksLikePlace && places.some((place) => place.name.includes(text))) {
+    // 「성수」처럼 동네 이름이면 이름에 그 말이 든 가게가 있어도 그 동네로 간다.
+    const isRegion = text.length >= 2 && !places.some((place) => place.name === text)
+      && places.some((place) => place.dong?.startsWith(text) || place.sigungu?.startsWith(text));
+    if (!looksLikePlace && !isRegion && places.some((place) => place.name.includes(text))) {
       setNear(null);
       setTextFilter(text);
       return;
@@ -111,7 +114,7 @@ export function useSearchState({
       } else {
         setNear(null);
         setTextFilter(text);
-        setSearchNotice(`'${text}' 위치를 찾지 못했습니다. 가게 이름으로 찾아봅니다.`);
+        setSearchNotice(`'${text}' 위치를 찾지 못해 가게 이름으로 찾았어요.`);
       }
     } finally {
       setGeocoding(false);

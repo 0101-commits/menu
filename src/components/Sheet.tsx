@@ -11,7 +11,7 @@ export function Sheet({ open, onClose, title, footer, children }: {
       {/* SEED 기본 z-index(2)는 목록 시트(z-20) 아래에 깔린다. */}
       <BottomSheet.Positioner style={{ '--sheet-z-index': 100 } as CSSProperties}>
         <BottomSheet.Backdrop />
-        <BottomSheet.Content>
+        <BottomSheet.Content style={{ width: '100%', minWidth: 0 }}>
           <BottomSheet.Header><BottomSheet.Title>{title}</BottomSheet.Title></BottomSheet.Header>
           <BottomSheet.Body>{children}</BottomSheet.Body>
           {footer && <BottomSheet.Footer>{footer}</BottomSheet.Footer>}
