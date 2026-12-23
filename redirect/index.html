@@ -13,7 +13,8 @@
   (function () {
     var NEW = 'https://matpin.pages.dev';
     var path = location.pathname.replace(/^\/menu(\/|$)/, '/');
-    var hash = location.hash;
+    // 주소에 실려 온 #carry= 는 버린다 — 옮길 기록은 이 기기의 저장소에서만 만든다(남이 만든 링크로 방문 메모가 덮어써지지 않게)
+    var hash = location.hash.indexOf('#carry=') === 0 ? '' : location.hash;
     if (path === '/' || path === '/index.html') {
       path = '/';
       try {
