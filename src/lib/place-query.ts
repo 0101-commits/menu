@@ -159,13 +159,31 @@ export function outsideResultCount(
 
 export function diagnoseEmpty(options: {
   near: boolean;
+  /** 위치 검색 반경 안의 가게 수(필터·검색어 적용 전). 모르면 반경 탓으로 본다. */
+  nearCount?: number;
   activeFilters: boolean;
   mapScope: boolean;
   searchText: boolean;
 }): EmptyReason {
-  if (options.near) return 'near';
+  // 반경 안에 가게가 하나라도 있으면 0곳의 원인은 반경이 아니라 필터·검색어다.
+  // 예전에는 near 만 보고 「반경 안에 맛집이 없습니다」를 띄워, 반경을 넓혀도 안 나오는 막다른 안내가 됐다.
+  if (options.near && !(options.nearCount ?? 0)) return 'near';
   if (options.activeFilters) return 'filters';
   if (options.mapScope) return 'map';
   if (options.searchText) return 'search';
+  if (options.near) return 'near';
   return 'none';
+}
+
+export type EmptyActionKey = 'widen' | 'reset' | 'scope' | 'clear' | 'all';
+
+const LEAD_ACTION: Record<EmptyReason, EmptyActionKey | null> = {
+  near: 'widen', filters: 'reset', search: 'clear', map: 'scope', none: null,
+};
+
+/** 빈 결과 버튼 중 원인을 푸는 것을 맨 앞으로. 나머지 순서는 그대로다. */
+export function leadEmptyAction<T extends { key: EmptyActionKey }>(actions: T[], reason: EmptyReason): T[] {
+  const lead = LEAD_ACTION[reason];
+  if (!lead) return actions;
+  return [...actions.filter((a) => a.key === lead), ...actions.filter((a) => a.key !== lead)];
 }

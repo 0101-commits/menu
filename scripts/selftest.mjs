@@ -9,10 +9,19 @@
 // 타입은 Node 24 가 그대로 벗겨 읽는다(별도 빌드 불필요).
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import fs from 'node:fs';
 import { parseRegion } from './lib/region.mjs';
+import { normalizeAddress, SIDO_FULL } from './lib/sido.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
-import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
+import { judge, norm, distanceM, nameMatch, verifyVerdict, sharedIdLosers } from './lib/match-rules.mjs';
+import { deployVars } from './deploy-worker.mjs';
+import { fetchReason, failureReport, SYNC_STAGES, googleAuthInfo, googleKeyIssue } from './lib/ci-report.mjs';
+import { spawnSync } from 'node:child_process';
+import { settle, missingWants, restore, stateFromRaw, serializeState, stateFromHistory, STATE_FILE, kakaoVanished } from './lib/ratings-state.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import os from 'node:os';
+import path from 'node:path';
+import workerMod from '../worker/index.js';
 
 // src/lib 의 .ts 를 그대로 읽는다. Node 22.18+ 부터 타입을 벗겨 실행한다.
 // 그보다 낮으면 ERR_UNKNOWN_FILE_EXTENSION 만 뜨고 원인이 안 보인다.
@@ -36,13 +45,19 @@ const { readUrl, toSearch } = await import('../src/lib/url-state.ts');
 const { groupOf } = await import('../src/lib/categories.ts');
 
 let passed = 0;
+const pending = [];
+const fail = (name, e) => {
+  console.error(`FAIL  ${name}\n      ${e.message}`);
+  process.exitCode = 1;
+};
 const it = (name, fn) => {
   try {
-    fn();
+    const r = fn();
+    // async 검사는 끝에서 한꺼번에 기다린다.
+    if (r && typeof r.then === 'function') { pending.push(r.then(() => { passed++; }, (e) => fail(name, e))); return; }
     passed++;
   } catch (e) {
-    console.error(`FAIL  ${name}\n      ${e.message}`);
-    process.exitCode = 1;
+    fail(name, e);
   }
 };
 
@@ -76,6 +91,44 @@ it('읍·면·가도 동 자리로 인정한다', () => {
 it('지번 없이 도로명만 있으면 동을 비운다', () => {
   // 드롭다운에 "서방로159번길" 이 끼는 것보다 없는 편이 낫다.
   assert.equal(parseRegion('광주광역시 북구 서방로159번길 47').dong, '');
+});
+
+// ---------- 시/도 이름 ----------
+it('「전남광주」 새 주소를 시군구로 기존 광주광역시·전라남도에 나눠 넣는다', () => {
+  // 2026-12-11·12 동기화에서 「주소를 쓸 수 없음」으로 빠진 실제 세 곳(돌집·보광옥·대잎손만두).
+  assert.equal(normalizeAddress('전남광주 목포시 복만동 2-6'), '전라남도 목포시 복만동 2-6');
+  assert.equal(normalizeAddress('전남광주 동구 충장로5가 69-1'), '광주광역시 동구 충장로5가 69-1');
+  assert.equal(normalizeAddress('전남광주 담양군 담양읍 담주리 5-2'), '전라남도 담양군 담양읍 담주리 5-2');
+  // 정식 명칭으로 와도 같다.
+  assert.equal(normalizeAddress('전남광주특별시 광산구 월계동 1'), '광주광역시 광산구 월계동 1');
+  assert.deepEqual(parseRegion(normalizeAddress('전남광주 동구 충장로5가 69-1')), {
+    sido: '광주광역시', sigungu: '동구', dong: '충장로5가',
+  });
+});
+
+it('모르는 시군구·시/도가 아닌 머리는 추측하지 않는다', () => {
+  assert.equal(normalizeAddress('전남광주 없는구 어느동 1'), null);
+  assert.equal(normalizeAddress('서방로159번길 47'), null);
+  assert.equal(normalizeAddress(''), null);
+  // 기존 축약은 그대로 바꾼다.
+  assert.equal(normalizeAddress('전남 목포시 복만동 2-6'), '전라남도 목포시 복만동 2-6');
+  assert.equal(normalizeAddress('서울  강남구 역삼동 1'), '서울특별시 강남구 역삼동 1');
+  assert.equal(normalizeAddress('경기도 성남시 분당구 서현동 1'), '경기도 성남시 분당구 서현동 1');
+});
+
+it('바꾼 시/도는 지역 고르기에 이미 있는 이름이다(새 이름을 만들지 않는다)', () => {
+  for (const a of ['전남광주 목포시 1', '전남광주 북구 1', '광주 북구 1', '전남 여수시 1']) {
+    assert.ok(SIDO_FULL.has(normalizeAddress(a).split(' ')[0]), a);
+  }
+});
+
+it('enrich 와 build-places 가 같은 시/도 표를 쓴다', () => {
+  // 두 곳이 따로 표를 두면 한쪽만 통과하는 주소가 또 생긴다.
+  for (const f of ['enrich.mjs', 'build-places.mjs']) {
+    const src = fs.readFileSync(new URL(`./${f}`, import.meta.url), 'utf8');
+    assert.match(src, /from '\.\/lib\/sido\.mjs'/, f);
+    assert.doesNotMatch(src, /const SIDO(_HEAD|_FULL)?\s*=/, f);
+  }
 });
 
 // ---------- 영업시간 ----------
@@ -508,12 +561,636 @@ it('카카오: 영업상태가 Y 가 아니면 폐업 표시', () => {
   assert.equal(parseKakao({ summary: { status: 'C' } }).closed, true);
 });
 
+// ---------- 평점 Worker ----------
+// 메모리 KV. list/metadata 는 쓰지 않는 경로만 검사한다.
+function memKv(init = {}) {
+  const m = new Map(Object.entries(init).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]));
+  return {
+    m,
+    async get(k, type) { const v = m.get(k); return v == null ? null : type === 'json' ? JSON.parse(v) : v; },
+    async put(k, v) { m.set(k, v); },
+  };
+}
+const ORIGIN = 'http://localhost:5173';
+const health = async (env) => {
+  const ctx = { waitUntil() {} };
+  const res = await workerMod.fetch(new Request('https://w.example/health', { headers: { Origin: ORIGIN } }), env, ctx);
+  return res.json();
+};
+
+it('Worker /health 의 배포본 표식은 배포 때 넣은 값이다(코드에 박은 날짜가 아니다)', async () => {
+  const body = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: memKv(), DEPLOY_SHA: 'abc1234', DEPLOY_AT: '2026-12-12' });
+  assert.equal(body.commit, 'abc1234');
+  assert.equal(body.builtAt, '2026-12-12');
+  // 표식 없이 올렸으면 비어 있다 — 지어낸 날짜를 내보내지 않는다.
+  const bare = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: memKv() });
+  assert.equal(bare.commit, '');
+  assert.equal(bare.builtAt, '');
+  const src = fs.readFileSync(new URL('../worker/index.js', import.meta.url), 'utf8');
+  assert.ok(!/^\s*const BUILT_AT\s*=/m.test(src), 'worker/index.js 에 손으로 박은 BUILT_AT 이 있다');
+});
+
+it('배포 스크립트는 커밋과 한국 날짜를 넣고 값에 콜론을 넣지 않는다', () => {
+  const vars = deployVars({ sha: 'abc1234', dirty: false, now: new Date('2026-12-11T16:30:00Z') });
+  assert.deepEqual(vars, ['DEPLOY_SHA:abc1234', 'DEPLOY_AT:2026-12-12']); // UTC 16:30 = 한국 12-12 01:30
+  for (const v of vars) assert.equal(v.split(':').length, 2, v);
+  assert.equal(deployVars({ sha: 'abc1234', dirty: true })[0], 'DEPLOY_SHA:abc1234-dirty');
+});
+
+it('Worker 는 구글 호출 성공·실패 시각을 남기고 /health 가 보여 준다(키 거절이 조용히 묻히지 않게)', async () => {
+  const kv = memKv();
+  const env = { ALLOWED_ORIGINS: ORIGIN, RATINGS: kv, GOOGLE_PLACES_KEY: 'test-key' };
+  const realFetch = globalThis.fetch;
+  const realCaches = globalThis.caches;
+  const realWarn = console.warn;
+  let status = 403;
+  globalThis.fetch = async () => new Response(status === 200 ? JSON.stringify({ rating: 4.2, userRatingCount: 10 }) : '{}', { status });
+  globalThis.caches = { default: { match: async () => null, put: async () => {} } };
+  console.warn = () => {};
+  try {
+    const ctx = { waitUntil() {} };
+    const ask = (g) => workerMod.fetch(new Request(`https://w.example/?g=${g}`, { headers: { Origin: ORIGIN } }), env, ctx);
+    await ask('gidA');
+    let h = await health(env);
+    assert.equal(h.google, true);
+    assert.equal(h.googleOkAt, '');
+    assert.match(h.googleErrAt, /^\d{4}-\d\d-\d\dT/);
+    assert.equal(h.googleError, 'HTTP 403');
+    // 같은 실패가 이어지면 다시 쓰지 않는다(무료 put 한도).
+    const before = kv.m.get('stat:google');
+    let puts = 0;
+    const put = kv.put;
+    kv.put = async (k, v) => { if (k === 'stat:google') puts++; return put(k, v); };
+    await ask('gidB');
+    assert.equal(puts, 0);
+    assert.equal(kv.m.get('stat:google'), before);
+    // 성공하면 바로 남긴다. 실패 기록은 지우지 않는다(언제 마지막으로 실패했는지도 본다).
+    status = 200;
+    await ask('gidC');
+    h = await health(env);
+    assert.match(h.googleOkAt, /^\d{4}-/);
+    assert.equal(h.googleError, 'HTTP 403');
+    assert.equal(puts, 1);
+    // 키가 없으면 기록을 보여 주지 않는다.
+    const noKey = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: kv });
+    assert.equal(noKey.google, false);
+    assert.equal(noKey.googleOkAt, '');
+  } finally {
+    globalThis.fetch = realFetch;
+    globalThis.caches = realCaches;
+    console.warn = realWarn;
+  }
+});
+
+// ---------- CI(동기화 워크플로) ----------
+// 워크플로 YAML 을 단계 덩어리로 자른다. 들여쓰기가 일정한(steps 6칸) 이 저장소 파일 전용이다.
+function workflowSteps(file) {
+  const text = fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
+  const body = text.slice(text.indexOf('    steps:'));
+  return body.split(/\n(?=      - )/).slice(1).map((block) => ({
+    block,
+    name: (block.match(/^      - name: (.*)$/m) ?? block.match(/^        name: (.*)$/m))?.[1] ?? '',
+    id: block.match(/^        id: (\S+)$/m)?.[1] ?? '',
+    if: block.match(/^        if: (.*)$/m)?.[1] ?? '',
+    continueOnError: /^        continue-on-error: true(\s+#.*)?$/m.test(block),
+  }));
+}
+
+it('즐겨찾기 수집 실패 사유는 로그 표식으로 가른다(코드 결함을 네이버 탓으로 적지 않는다)', () => {
+  assert.equal(fetchReason('Error: LOGIN_REQUIRED: NAVER_COOKIE 가 만료됐거나', 1), 'NAVER_COOKIE 만료 또는 Actions IP 무효');
+  assert.equal(fetchReason('NAVER_COOKIE 가 없습니다. .env 에 넣거나', 1), 'NAVER_COOKIE secret 누락');
+  // 2026-12-11 실행 48802410242 의 실제 오류 줄
+  assert.match(fetchReason("ReferenceError: Cannot access 'unavailable' before initialization", 1), /^코드 오류/);
+  assert.match(fetchReason('Error: HTTP 429 — /api', 1), /한도 초과/);
+  assert.equal(fetchReason('Error: HTTP 500 — /api', 1), '네이버 API 수집 오류');
+  assert.equal(fetchReason('LOGIN_REQUIRED', 0), '');
+  // Node 의 fetch 는 연결이 끊기면 「TypeError: fetch failed」를 던진다. 이름은 TypeError 지만 코드 결함이 아니라
+  // 네트워크 실패다 — 「코드를 고쳐야 합니다」로 적으면 원인이 또 바뀐다.
+  const netLog = [
+    'TypeError: fetch failed',
+    '    at node:internal/deps/undici/undici:13510:13',
+    "  [cause]: ConnectTimeoutError: Connect Timeout Error (attempted address: pages.map.naver.com:443, timeout: 10000ms) { code: 'UND_ERR_CONNECT_TIMEOUT' }",
+  ].join('\n');
+  assert.match(fetchReason(netLog, 1), /^네이버 연결 실패/);
+  assert.match(fetchReason('TypeError: fetch failed\n  [cause]: Error: getaddrinfo EAI_AGAIN pages.map.naver.com', 1), /^네이버 연결 실패/);
+  assert.match(fetchReason('TimeoutError: The operation was aborted due to timeout', 1), /^네이버 연결 실패/);
+  // 진짜 코드 결함 TypeError 는 그대로 코드 오류다.
+  assert.match(fetchReason("TypeError: Cannot read properties of undefined (reading 'folders')", 1), /^코드 오류/);
+});
+
+it('실패 이슈는 실패한 단계를 전부 이름으로 적는다(커밋·배포 깨우기 포함)', () => {
+  const body = failureReport({
+    fetch: { outcome: 'failure', outputs: { reason: 'NAVER_COOKIE 만료 또는 Actions IP 무효' } },
+    ratings: { outcome: 'success', outputs: {} },
+    deploy_wake: { outcome: 'failure', outputs: {} },
+  }, { runId: 1, url: 'https://x/runs/1' });
+  assert.match(body, /\*\*즐겨찾기 수집\*\* — NAVER_COOKIE 만료/);
+  assert.match(body, /\*\*배포 깨우기\*\*/);
+  assert.match(body, /기존 장소 목록으로 계속 갱신/);
+  assert.ok(!body.includes('알 수 없는'), body);
+  assert.match(failureReport({ commit: { outcome: 'failure' } }, { runId: 2, url: 'u' }), /\*\*커밋\*\*/);
+});
+
+it('sync-myplace.yml: id 가 있는 단계는 전부 실패 이슈 단계 목록에 있고, 이슈는 단계 전체를 넘겨받는다', () => {
+  const steps = workflowSteps('sync-myplace.yml');
+  const ids = steps.map((s) => s.id).filter(Boolean);
+  for (const id of ids) assert.ok(SYNC_STAGES[id], `SYNC_STAGES 에 「${id}」 단계가 없다(실패하면 이슈에 이름이 안 적힌다)`);
+  const issue = steps.find((s) => s.name === '실패 알림 이슈');
+  assert.ok(issue && /toJSON\(steps\)/.test(issue.block) && /failureReport/.test(issue.block), '실패 이슈가 단계 전체를 failureReport 로 적지 않는다');
+  assert.ok(steps.find((s) => s.id === 'fetch').block.includes('ci-report.mjs fetch-reason'), '수집 사유를 ci-report 로 가르지 않는다');
+  for (const id of ['commit', 'deploy_wake']) assert.ok(ids.includes(id), `${id} 단계에 id 가 없다`);
+});
+
+it('sync-myplace.yml: 쿠키 수집이 실패해도 매칭·평점은 기존 장소 목록으로 돌고, 실행은 실패로 끝난다', () => {
+  const steps = workflowSteps('sync-myplace.yml');
+  const by = (id) => steps.find((s) => s.id === id);
+  assert.ok(by('fetch').continueOnError, '수집 단계가 실패하면 뒤 단계(평점)가 전부 건너뛰어진다');
+  for (const id of ['enrich', 'places']) assert.match(by(id).if, /steps\.fetch\.outcome == 'success'/, `${id} 는 새 수집분이 있을 때만`);
+  for (const id of ['match', 'places_merge', 'ratings', 'ratings_build', 'meta', 'verify', 'commit']) {
+    assert.ok(!/steps\.fetch/.test(by(id).if), `${id} 가 수집 성공에 묶여 있다`);
+  }
+  // 수집이 실패했으면 데이터를 올린 뒤 실행을 실패로 끝낸다 — 실패 이슈는 열리고 「성공 시 종료」는 안 돈다.
+  const gate = steps.find((s) => /steps\.fetch\.outcome == 'failure'/.test(s.if) && /exit 1/.test(s.block));
+  assert.ok(gate, '수집 실패를 실행 결과로 되돌리는 단계가 없다');
+  assert.ok(steps.indexOf(gate) > steps.indexOf(by('deploy_wake')), '실패 처리는 커밋·배포 깨우기 뒤에 와야 한다');
+  assert.ok(/ls -t reports\/diff-\*\.md 2>\/dev\/null/.test(by('report').block), '수집 실패로 diff 리포트가 없을 때 리포트 단계가 죽는다');
+});
+
+it('sync-myplace.yml · enrich.yml: push 는 몇 번 다시 시도한다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const commit = workflowSteps(file).find((s) => s.id === 'commit');
+    assert.match(commit.block, /for i in 1 2 3/, `${file} 커밋 단계에 push 재시도가 없다`);
+  }
+});
+
+it('구글 키 거절은 상태 파일로 남고 이슈 본문에는 공개해도 되는 것만 들어간다', () => {
+  // 실제 403 본문 꼴. message 의 프로젝트 번호는 공개 이슈에 옮기지 않는다.
+  const body = JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'Requests from project 123456789 are blocked.',
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_SERVICE_BLOCKED' }] } });
+  assert.deepEqual(googleAuthInfo(403, body), { http: 403, status: 'PERMISSION_DENIED', reason: 'API_KEY_SERVICE_BLOCKED' });
+  assert.deepEqual(googleAuthInfo(401, 'not json'), { http: 401, status: '', reason: '' });
+  const open = googleKeyIssue({ state: 'auth-error', http: 403, status: 'PERMISSION_DENIED', reason: 'API_KEY_SERVICE_BLOCKED' });
+  assert.equal(open.action, 'open');
+  assert.match(open.body, /HTTP 403 · PERMISSION_DENIED · API_KEY_SERVICE_BLOCKED/);
+  assert.ok(!/123456789/.test(open.body + open.title));
+  assert.equal(googleKeyIssue({ state: 'ok' }).action, 'close');
+  for (const st of [null, { state: 'unchecked' }, { state: 'no-key' }]) assert.equal(googleKeyIssue(st).action, 'none');
+});
+
+it('match.mjs 는 구글 호출 결과를 raw/google-status.json 에 남긴다(거절 = auth-error, 성공 = ok)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matpin-match-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'public/data'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'public/data/places.json'), JSON.stringify([
+      { id: 1, name: '시험식당', category: '한식', placeId: '111', lat: 37.5, lng: 127.0, address: '서울특별시 중구 명동 1' },
+    ]));
+    const stub = path.join(dir, 'stub.mjs');
+    fs.writeFileSync(stub, `globalThis.fetch = async () => process.env.STUB_STATUS === '200'
+      ? new Response(JSON.stringify({ places: [] }), { status: 200 })
+      : new Response(JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'project 123456789', details: [{ reason: 'API_KEY_SERVICE_BLOCKED' }] } }), { status: 403 });`);
+    const run = (status) => spawnSync(process.execPath, ['--import', pathToFileURL(stub).href,
+      fileURLToPath(new URL('./match.mjs', import.meta.url)), '--source=google', '--delay=0'],
+    { cwd: dir, env: { ...process.env, GOOGLE_PLACES_KEY: 'test-key', KAKAO_REST_KEY: '', STUB_STATUS: status }, encoding: 'utf8' });
+    const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'raw/google-status.json'), 'utf8'));
+    let r = run('403');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(read(), { state: 'auth-error', http: 403, status: 'PERMISSION_DENIED', reason: 'API_KEY_SERVICE_BLOCKED' });
+    fs.rmSync(path.join(dir, 'raw/match.json')); // 못 찾음 표시 없이 다시 부르게
+    r = run('200');
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(read(), { state: 'ok' });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('구글 키 거절 이슈는 동기화·보강 두 워크플로가 매칭 뒤에 열고 닫는다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const steps = workflowSteps(file);
+    const match = steps.findIndex((s) => s.id === 'match');
+    const issue = steps.findIndex((s) => /google-status\.json/.test(s.block) && /googleKeyIssue/.test(s.block));
+    assert.ok(match >= 0 && issue > match, `${file}: 매칭 뒤 구글 키 이슈 단계가 없다`);
+    assert.ok(steps[issue].continueOnError, `${file}: 이슈 단계가 실패해도 데이터 커밋은 돌아야 한다`);
+    const text = fs.readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8');
+    assert.match(text, /^  issues: write(\s+#.*)?$/m, `${file}: 이슈를 열 권한이 없다`);
+  }
+});
+
+// ---------- 평점 수집 원본 ----------
+it('평점 수집이 실패해도 직전 정상 값을 지우지 않는다(실패는 lastError 에만, at 은 성공 때만)', () => {
+  const prev = { score: 4.4, visitors: 789, blogs: 12, at: '2026-10-14T00:00:00.000Z' };
+  const now = '2026-10-20T02:00:00.000Z';
+  // 10-20 장흥식당: 한 번의 실패가 네이버 4.4 · 방문 789 를 지우고 at 을 그날로 찍었다.
+  const kept = settle(prev, { error: 'HTTP 500' }, now);
+  assert.equal(kept.score, 4.4);
+  assert.equal(kept.visitors, 789);
+  assert.equal(kept.at, prev.at, '실패한 날을 수집 시각으로 찍으면 다음 실행이 「신선함」으로 보고 다시 묻지 않는다');
+  assert.equal(kept.lastError, 'HTTP 500');
+  assert.equal(kept.lastErrorAt, now);
+  assert.equal(settle(prev, { parseError: 'no apollo' }, now).score, 4.4);
+  // 직전 값이 없으면 실패만 남기고 at 은 없다 → 다음 실행이 다시 묻는다.
+  const first = settle(undefined, { error: 'HTTP 500' }, now);
+  assert.equal(first.at, undefined);
+  assert.equal(first.error, 'HTTP 500');
+  // 성공하면 새 값 + at, 지난 실패 표시는 지운다.
+  const ok = settle(kept, { score: 4.5, visitors: 800 }, now);
+  assert.deepEqual(ok, { score: 4.5, visitors: 800, at: now });
+  // 점수 없음(null)도 정상 응답이다.
+  assert.equal(settle(prev, { score: null, visitors: 1039 }, now).score, null);
+});
+
+it('카카오에서 사라짐(gone)은 정상 관측이고, 하루 이상 띄운 확인만 센다', () => {
+  const g1 = settle({ score: 4.1, at: '2026-11-01T00:00:00.000Z' }, { gone: true }, '2026-12-01T00:00:00.000Z', { id: '15' });
+  assert.deepEqual(g1, { gone: true, id: '15', at: '2026-12-01T00:00:00.000Z', goneCount: 1 });
+  // 같은 실행 안에서 두 번(샤드 + 결측) 물어도 한 번으로 센다.
+  assert.equal(settle(g1, { gone: true }, '2026-12-01T01:00:00.000Z', { id: '15' }).goneCount, 1);
+  assert.equal(settle(g1, { gone: true }, '2026-12-08T00:00:00.000Z', { id: '15' }).goneCount, 2);
+  // 사라짐 뒤 실패는 사라짐 관측을 지우지 않는다.
+  assert.equal(settle(g1, { error: 'HTTP 500' }, '2026-12-08T00:00:00.000Z').gone, true);
+});
+
+it('카카오 ID 가 바뀌면 옛 ID 의 사라짐 횟수를 이어 세지 않는다(새 ID 를 한 번의 404 로 지우지 않게)', () => {
+  // 옛 ID 15 가 두 번 사라져 지워진 뒤 새 ID 16 으로 다시 붙은 곳. 16 의 첫 404 는 첫 번째 확인이다.
+  const old = { gone: true, goneCount: 2, id: '15', at: '2026-12-01T00:00:00.000Z' };
+  const g = settle(old, { gone: true }, '2026-12-08T00:00:00.000Z', { id: '16' });
+  assert.equal(g.goneCount, 1);
+  assert.equal(g.id, '16');
+  // 새 ID 로 받다 실패하면 옛 ID 의 칸을 직전 값으로 남기지 않는다(다른 가게 값이다).
+  const prevOk = { score: 4.1, count: 3, id: '15', at: '2026-12-01T00:00:00.000Z' };
+  const failed = settle(prevOk, { error: 'HTTP 500' }, '2026-12-08T00:00:00.000Z', { id: '16' });
+  assert.equal(failed.score, undefined);
+  assert.equal(failed.error, 'HTTP 500');
+  // 같은 ID 면 예전처럼 이어 센다.
+  assert.equal(settle(old, { gone: true }, '2026-12-08T00:00:00.000Z', { id: '15' }).goneCount, 3);
+});
+
+it('--missing 은 네이버 칸 없음·카카오 칸 없음도 고른다(샤드를 몇 주 기다리지 않게)', () => {
+  const place = { placeId: '1', kakaoId: '9' };
+  assert.deepEqual(missingWants(['naver'], { kakao: { score: 4 } }, place), { naver: true, kakao: false });
+  assert.deepEqual(missingWants(['naver'], { closed: true }, place), { naver: false, kakao: false }, '폐업 표시된 곳은 다시 묻지 않는다');
+  assert.deepEqual(missingWants(['naver'], undefined, { ...place, closed: true }), { naver: false, kakao: false });
+  assert.deepEqual(missingWants(['kakao'], { naver: { score: 4 } }, place), { naver: false, kakao: true });
+  assert.deepEqual(missingWants(['kakao'], { naver: { score: 4 } }, { placeId: '1' }), { naver: false, kakao: false }, 'kakaoId 가 없으면 카카오는 못 묻는다');
+  assert.deepEqual(missingWants(['entry'], undefined, place), { naver: true, kakao: true });
+  assert.deepEqual(missingWants(['entry', 'naver', 'kakao'], { naver: { score: 4 }, kakao: { score: 4 } }, place), { naver: false, kakao: false });
+  assert.deepEqual(missingWants(['hours'], { naver: { score: 4 } }, place), { naver: true, kakao: true });
+  assert.throws(() => missingWants(['bogus'], {}, place), /--missing/);
+});
+
+// 스크립트를 임시 폴더에서 그대로 돌린다(raw/ · public/data 가 상대 경로라 저장소 파일을 건드리지 않는다).
+function runIn(dir, script, argv = [], { stub, env = {} } = {}) {
+  const pre = [];
+  if (stub) {
+    const file = path.join(dir, 'stub.mjs');
+    fs.writeFileSync(file, stub);
+    pre.push('--import', pathToFileURL(file).href);
+  }
+  return spawnSync(process.execPath, [...pre, fileURLToPath(new URL(script, import.meta.url)), ...argv],
+    { cwd: dir, env: { ...process.env, ...env }, encoding: 'utf8' });
+}
+function tempWith(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matpin-'));
+  for (const [rel, data] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), typeof data === 'string' ? data : JSON.stringify(data));
+  }
+  return dir;
+}
+const readIn = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), 'utf8'));
+
+it('sync-myplace.yml: 평점 단계가 빠진 네이버·카카오 칸도 다시 묻는다', () => {
+  const ratings = workflowSteps('sync-myplace.yml').find((s) => s.id === 'ratings');
+  assert.match(ratings.block, /ratings\.mjs --missing=entry,naver,kakao/);
+});
+
+it('ratings.mjs: 네이버 파싱 실패·카카오 사라짐이 직전 값을 덮지 않는다(사라짐은 카카오 ID 와 함께 남는다)', () => {
+  const old = '2026-09-01T00:00:00.000Z';
+  const dir = tempWith({
+    'public/data/places.json': [{ id: 1, name: '장흥식당', category: '한식', placeId: '18553489', lat: 37.5, lng: 127, address: '서울특별시 중구 명동 1', kakaoId: '15' }],
+    'raw/ratings.json': { 18553489: { name: '장흥식당', naver: { score: 4.4, visitors: 789, at: old }, kakao: { score: 4.1, count: 10, at: old } } },
+  });
+  try {
+    const r = runIn(dir, './ratings.mjs', ['--force', '--delay=0'], {
+      stub: `globalThis.fetch = async (url) => String(url).includes('naver')
+        ? new Response('<html></html>', { status: 200 }) : new Response('{}', { status: 404 });`,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const got = readIn(dir, 'raw/ratings.json')['18553489'];
+    assert.equal(got.naver.score, 4.4);
+    assert.equal(got.naver.visitors, 789);
+    assert.equal(got.naver.at, old);
+    assert.match(got.naver.lastError, /parseError/);
+    assert.equal(got.kakao.gone, true);
+    assert.equal(got.kakao.id, '15');
+    assert.equal(got.kakao.goneCount, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('build-ratings: 실패가 얹힌 칸은 직전 값을 내보내고 실패로 세며, 카카오 사라짐은 실패로 세지 않는다', () => {
+  const at = '2026-12-01T00:00:00.000Z';
+  const places = [];
+  const raw = {};
+  for (let i = 1; i <= 150; i++) {
+    places.push({ id: i, name: `가게${i}`, category: '한식', placeId: String(i), lat: 37.5, lng: 127, address: '서울특별시 중구 명동 1', kakaoId: String(1000 + i) });
+    raw[i] = { naver: { score: 4, visitors: 10, at }, kakao: { score: 4, count: 3, at, id: String(1000 + i) } };
+  }
+  raw[1].naver = { score: 4.4, visitors: 789, at, lastError: 'HTTP 500', lastErrorAt: at };
+  // 카카오 사라짐 2곳(2/150 = 1.3% — 실패로 세면 관문에 걸린다)
+  raw[2].kakao = { gone: true, goneCount: 1, at, id: '1002' };
+  raw[3].kakao = { gone: true, goneCount: 2, at, id: '1003' };
+  // 매칭이 바뀐 곳: 옛 카카오 ID 로 받은 값은 내보내지 않는다.
+  raw[4].kakao = { score: 2.0, count: 1, at, id: '999' };
+  const dir = tempWith({ 'public/data/places.json': places, 'raw/ratings.json': raw });
+  try {
+    const r = runIn(dir, './build-ratings.mjs');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = readIn(dir, 'public/data/ratings.json');
+    assert.equal(out[1].naver.score, 4.4, '실패가 얹힌 칸의 직전 값이 빠졌다');
+    assert.equal(out[2].kakao, undefined);
+    assert.equal(out[4].kakao, undefined, '다른 카카오 ID 로 받은 값이 남았다');
+    assert.match(r.stdout, /네이버 파싱 실패율 < 1% — 0\.67% \(1\/150\)/);
+    assert.match(r.stdout, /카카오 파싱 실패율 < 1% — 0\.00%/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- 평점 복원(항목별 수집 시각) ----------
+it('복원은 항목·소스마다 실제 수집 시각을 쓴다(얕은 복제의 마지막 커밋 날짜를 모든 항목에 찍지 않는다)', () => {
+  const published = {
+    1: { naver: { score: 4 }, kakao: { score: 3, count: 1 }, hours: ['월 10:00 ~ 20:00'] },
+    2: { naver: { score: 5 } },
+  };
+  const state = { 1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:20Z', kid: '15' } };
+  const { store } = restore({ published, details: { 1: { ai: '요약' } }, state, cache: {} });
+  assert.equal(store[1].naver.at, '2026-10-20T02:13Z');
+  assert.equal(store[1].kakao.at, '2026-12-02T16:20Z');
+  assert.equal(store[1].kakao.id, '15');
+  assert.equal(store[1].kakao.ai, '요약');
+  assert.deepEqual(store[1].hours, ['월 10:00 ~ 20:00']);
+  // 모르면 찍지 않는다 → 다음 수집이 다시 받는다(안전한 쪽).
+  assert.equal(store[2].naver.at, undefined);
+});
+
+it('복원: raw 캐시는 공개본보다 새 칸에만 쓴다(동기화가 새로 받은 값을 옛 캐시가 되돌리지 않게)', () => {
+  // 12-12: 보강 캐시 00:04 저장 → 01:09 동기화가 네이버를 새로 받아 공개. 다음 보강이 캐시로 되돌릴 뻔했다.
+  const published = { 1: { naver: { score: 4.5, visitors: 900 } }, 2: { naver: { score: 3 } } };
+  const state = { 1: { n: '2026-12-12T01:09Z' }, 2: { n: '2026-11-01T00:00Z' } };
+  const cache = {
+    1: { naver: { score: 4.2, visitors: 800, at: '2026-12-12T00:04:00.000Z' } },
+    2: { naver: { score: 3.3, at: '2026-12-05T00:00:00.000Z' } }, // 공개보다 새 수집분(커밋 전에 끊긴 실행)
+    3: { naver: { error: 'HTTP 500', errorAt: '2026-12-05T00:00:00.000Z' } }, // 공개본에 없는 진행분은 그대로
+  };
+  const { store, fromCache } = restore({ published, details: {}, state, cache });
+  assert.equal(store[1].naver.score, 4.5, '옛 캐시가 새 공개값을 덮었다');
+  assert.equal(store[2].naver.score, 3.3);
+  assert.equal(store[3].naver.error, 'HTTP 500');
+  assert.equal(fromCache, 1);
+  // 공개본 칸의 날짜를 모르면 공개본을 믿는다(캐시가 옛 값일 수 있다).
+  const unknown = restore({ published, details: {}, state: {}, cache }).store;
+  assert.equal(unknown[1].naver.score, 4.5);
+});
+
+it('복원: 카카오에서 사라짐 관측은 공개본에 칸이 없어도 상태 파일에서 되살린다(두 번 확인을 셀 수 있게)', () => {
+  const { store } = restore({ published: { 1: { naver: { score: 4 } } }, details: {}, cache: {},
+    state: { 1: { n: '2026-12-01T00:00Z', k: '2026-12-01T00:00Z', kid: '15', kg: 1 } } });
+  assert.deepEqual(store[1].kakao, { gone: true, goneCount: 1, at: '2026-12-01T00:00Z', id: '15' });
+});
+
+it('상태 파일은 수집 원본에서 소스별 마지막 성공 시각·카카오 ID·사라짐 횟수만 뽑는다', () => {
+  const places = [{ placeId: '1', kakaoId: '15' }, { placeId: '2', kakaoId: '20' }, { placeId: '3' }, { placeId: '4', kakaoId: '40' }];
+  const raw = {
+    1: { naver: { score: 4, at: '2026-12-12T01:09:33.120Z', lastError: 'x' }, kakao: { score: 3, at: '2026-12-02T16:20:00.000Z', id: '15' } },
+    2: { naver: { error: 'HTTP 500', errorAt: '2026-12-12T01:00:00.000Z' }, kakao: { gone: true, goneCount: 2, at: '2026-12-12T01:00:00.000Z', id: '20' } },
+    3: { kakao: { score: 1, at: '2026-12-01T00:00:00.000Z', id: '9' } }, // 카카오 ID 가 지워진 곳
+    4: { kakao: { score: 1, at: '2026-12-01T00:00:00.000Z', id: '41' } }, // 다른 ID 로 받은 값
+    9: { naver: { score: 1, at: '2026-12-01T00:00:00.000Z' } }, // 목록에 없는 곳
+  };
+  assert.deepEqual(stateFromRaw(raw, places), {
+    1: { n: '2026-12-12T01:09Z', k: '2026-12-02T16:20Z', kid: '15' },
+    2: { k: '2026-12-12T01:00Z', kid: '20', kg: 2 },
+  });
+  const text = serializeState({ 2: { n: 'b' }, 10: { n: 'c' }, 1: { n: 'a' } });
+  assert.deepEqual(JSON.parse(text), { 1: { n: 'a' }, 2: { n: 'b' }, 10: { n: 'c' } });
+  assert.equal(text.split('\n').length, 6, '한 줄에 한 곳(diff 가 읽히게)');
+  assert.equal(STATE_FILE, 'data/ratings-state.json');
+});
+
+it('처음 상태 파일은 공개본 이력에서 칸이 마지막으로 바뀐 커밋 날짜로 만든다(더 오래된 쪽 = 안전한 쪽)', () => {
+  const v = (date, ratings) => ({ date, ratings });
+  const state = stateFromHistory([
+    v('2026-10-14T11:18:23Z', { 1: { naver: { score: 4 }, kakao: { score: 3 } }, 2: { naver: { score: 5 } } }),
+    v('2026-10-20T02:13:49Z', { 1: { naver: { score: 4.1 }, kakao: { score: 3 } }, 2: { naver: { score: 5 } } }),
+    v('2026-12-02T16:47:15Z', { 1: { naver: { score: 4.1 }, kakao: { score: 3.2 } }, 2: { naver: { score: 5 } } }),
+  ], [{ placeId: '1', kakaoId: '15' }, { placeId: '2' }]);
+  assert.deepEqual(state, {
+    1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:47Z', kid: '15' },
+    2: { n: '2026-10-14T11:18Z' },
+  });
+});
+
+it('restore-ratings.mjs 는 git 이력이 아니라 상태 파일을 읽고, build-ratings 가 상태 파일을 쓴다', () => {
+  const src = fs.readFileSync(new URL('./restore-ratings.mjs', import.meta.url), 'utf8');
+  assert.ok(!/child_process|execFileSync/.test(src), 'restore-ratings 가 아직 git 이력 날짜를 쓴다');
+  const dir = tempWith({
+    'public/data/places.json': [{ id: 1, name: '가', category: '한식', placeId: '1', lat: 37.5, lng: 127, address: '서울특별시 중구 명동 1', kakaoId: '15' }],
+    'public/data/ratings.json': { 1: { naver: { score: 4, visitors: 1 }, kakao: { score: 3, count: 1 } } },
+    'data/ratings-state.json': { 1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:20Z', kid: '15' } },
+  });
+  try {
+    let r = runIn(dir, './restore-ratings.mjs');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readIn(dir, 'raw/ratings.json')[1].naver.at, '2026-10-20T02:13Z');
+    r = runIn(dir, './build-ratings.mjs');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.deepEqual(readIn(dir, 'data/ratings-state.json'), { 1: { n: '2026-10-20T02:13Z', k: '2026-12-02T16:20Z', kid: '15' } });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('동기화·보강 워크플로는 상태 파일을 데이터와 같이 커밋한다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const commit = workflowSteps(file).find((s) => s.id === 'commit');
+    assert.match(commit.block, /git add [^\n]*data\/ratings-state\.json/, `${file}: 상태 파일을 커밋하지 않는다`);
+  }
+});
+
+// ---------- 카카오에서 사라진 가게 ----------
+it('카카오 사라짐을 두 번(띄워서) 확인한 ID 만 지울 대상이다', () => {
+  const place = { placeId: '1', kakaoId: '15' };
+  assert.equal(kakaoVanished({ kg: 2, kid: '15' }, place), true);
+  assert.equal(kakaoVanished({ kg: 1, kid: '15' }, place), false, '한 번의 404 로 지우지 않는다');
+  assert.equal(kakaoVanished({ kg: 3, kid: '99' }, place), false, '다른 ID 의 사라짐이다');
+  assert.equal(kakaoVanished({ kg: 2, kid: '15' }, { placeId: '1' }), false);
+  assert.equal(kakaoVanished(undefined, place), false);
+});
+
+const KAKAO_PLACE = { id: 1, name: '카페히토', category: '카페', folder: '카페', mcidName: '카페', placeId: '1', lat: 37.5, lng: 127,
+  address: '서울특별시 중구 명동 1', sido: '서울특별시', sigungu: '중구', dong: '명동', naverUrl: 'https://map.naver.com/v5/entry/place/1',
+  kakaoId: '1581592389', matchConfidence: 'high' };
+const kakaoStub = (docs) => `globalThis.fetch = async () => new Response(JSON.stringify({ documents: ${JSON.stringify(docs)} }), { status: 200 });`;
+const matchThenPlaces = (dir, docs) => {
+  let r = runIn(dir, './match.mjs', ['--source=kakao', '--delay=0'], { stub: kakaoStub(docs), env: { KAKAO_REST_KEY: 'test' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  r = runIn(dir, './build-places.mjs', ['--from-existing', '--no-report']);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  return readIn(dir, 'public/data/places.json')[0];
+};
+
+it('match.mjs: 카카오에서 두 번 사라진 ID 는 지우고 다시 찾는다(못 찾으면 places.json 에서도 빠진다)', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 2 } },
+  });
+  try {
+    // 같은 ID 가 검색에 나와도 다시 붙이지 않는다(가게 상세가 두 번 404 였다).
+    const p = matchThenPlaces(dir, [{ id: '1581592389', place_name: '카페히토', x: '127', y: '37.5', category_name: '음식점 > 카페' }]);
+    assert.equal(p.kakaoId, undefined, '사라진 카카오 ID 가 places.json 에 남았다');
+    assert.equal(p.matchConfidence, undefined);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 사라진 ID 대신 새 카카오 가게를 찾으면 그 ID 로 바꾼다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 2 } },
+  });
+  try {
+    const p = matchThenPlaces(dir, [{ id: '2222', place_name: '카페히토', x: '127', y: '37.5', category_name: '음식점 > 카페' }]);
+    assert.equal(p.kakaoId, '2222');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 보강 캐시에 예전에 지운 다른 ID 표시가 남아 있어도 지금 사라진 ID 를 지운다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 2 } },
+    // 몇 달 전에 지운 옛 ID 777 의 표시와, 그 뒤 붙은 지금 ID 가 같이 남은 보강 캐시.
+    'raw/match.json': { 1: { name: '카페히토', kakaoCleared: '777', kakaoId: '1581592389', confidence: 'high' } },
+  });
+  try {
+    const p = matchThenPlaces(dir, [{ id: '1581592389', place_name: '카페히토', x: '127', y: '37.5', category_name: '음식점 > 카페' }]);
+    assert.equal(p.kakaoId, undefined, '사라진 카카오 ID 가 다시 붙었다');
+    assert.equal(readIn(dir, 'raw/match.json')[1].kakaoCleared, '1581592389');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 사라짐 확인이 한 번뿐이면 그대로 둔다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [KAKAO_PLACE],
+    'data/ratings-state.json': { 1: { k: '2026-12-08T00:00Z', kid: '1581592389', kg: 1 } },
+  });
+  try {
+    const p = matchThenPlaces(dir, []);
+    assert.equal(p.kakaoId, '1581592389');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- 외부 ID 하나 = 가게 하나 ----------
+it('한 외부 ID 를 여럿이 나눠 가지면 이름이 그 외부 이름과 정확히 같은 곳만 남긴다', () => {
+  const members = [{ key: 'a', name: '아루히' }, { key: 'b', name: '아루히 니와' }, { key: 'c', name: '아루히 모모' }];
+  assert.deepEqual([...sharedIdLosers(members, '아루히 니와')], ['a', 'c']);
+  // 외부 이름을 모르거나, 정확히 같은 곳이 없으면(접두·근접 규칙으로만 붙음) 모두 뗀다.
+  assert.deepEqual([...sharedIdLosers(members, null)], ['a', 'b', 'c']);
+  assert.deepEqual([...sharedIdLosers([{ key: 'a', name: '그러므로' }, { key: 'b', name: '그러므로part2' }], '그러므로 노형점')], ['a', 'b']);
+  // 같은 가게를 두 번 저장했으면(이름이 같음) 먼저 저장한 한 곳만 남긴다.
+  assert.deepEqual([...sharedIdLosers([{ key: 'a', name: '삼미미' }, { key: 'b', name: '삼미미 ' }], '삼미미')], ['b']);
+});
+
+const SHARED_BASE = { category: '일식', folder: '일식', mcidName: '일식', lat: 37.5, lng: 127,
+  address: '서울특별시 영등포구 여의도동 35-5', sido: '서울특별시', sigungu: '영등포구', dong: '여의도동' };
+const sharedPlace = (id, name, extra) => ({ ...SHARED_BASE, id, name, placeId: String(10 + id), naverUrl: `https://map.naver.com/v5/entry/place/${10 + id}`, ...extra });
+const dupIds = (places, field) => {
+  const ids = places.map((p) => p[field]).filter(Boolean);
+  return ids.length - new Set(ids).size;
+};
+
+it('build-places: 외부 ID 를 나눠 가진 곳은 정확히 같은 이름만 남기고, 중복 0 관문을 통과한다', () => {
+  const dir = tempWith({
+    'public/data/places.json': [
+      sharedPlace(1, '아루히', { kakaoId: 'K1', matchConfidence: 'medium', googlePlaceId: 'G1' }),
+      sharedPlace(2, '아루히 니와', { kakaoId: 'K1', matchConfidence: 'high', googlePlaceId: 'G1' }),
+      sharedPlace(3, '아루히 모모', { googlePlaceId: 'G1' }),
+      sharedPlace(4, '그러므로', { kakaoId: 'K2', matchConfidence: 'medium' }),
+      sharedPlace(5, '그러므로part2', { kakaoId: 'K2', matchConfidence: 'medium' }),
+      sharedPlace(6, '홀로', { kakaoId: 'K3', matchConfidence: 'high', googlePlaceId: 'G3' }),
+    ],
+    // 이번 매칭이 K1 의 카카오 이름을 남겼다. K2 · G1 은 이름을 모른다.
+    'raw/match.json': { 12: { name: '아루히 니와', kakaoId: 'K1', kakaoName: '아루히 니와', confidence: 'high' } },
+  });
+  try {
+    const r = runIn(dir, './build-places.mjs', ['--from-existing', '--no-report']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = Object.fromEntries(readIn(dir, 'public/data/places.json').map((p) => [p.name, p]));
+    assert.equal(out['아루히 니와'].kakaoId, 'K1');
+    assert.equal(out['아루히 니와'].matchConfidence, 'high');
+    assert.equal(out['아루히'].kakaoId, undefined, '다른 가게의 카카오 ID 가 남았다');
+    assert.equal(out['아루히'].matchConfidence, undefined);
+    for (const n of ['아루히', '아루히 니와', '아루히 모모']) assert.equal(out[n].googlePlaceId, undefined, `${n}: 이름을 모르는 공유 구글 ID 가 남았다`);
+    for (const n of ['그러므로', '그러므로part2']) assert.equal(out[n].kakaoId, undefined);
+    assert.equal(out['홀로'].kakaoId, 'K3');
+    assert.equal(out['홀로'].googlePlaceId, 'G3');
+    assert.match(r.stdout, /PASS {2}카카오 ID 중복 0/);
+    assert.match(r.stdout, /PASS {2}구글 ID 중복 0/);
+    assert.match(r.stdout, /여러 가게가 나눠 가진 외부 ID 3건/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('build-places: 지금 places.json 으로 다시 만들어도 외부 ID 중복이 0 이다', () => {
+  // 2026-12-12 공개본에는 카카오 3쌍 · 구글 6묶음이 있었다. 다음 동기화의 places.json 이 이렇게 나온다.
+  const real = JSON.parse(fs.readFileSync(new URL('../public/data/places.json', import.meta.url), 'utf8'));
+  const dir = tempWith({ 'public/data/places.json': real });
+  try {
+    const r = runIn(dir, './build-places.mjs', ['--from-existing', '--no-report']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const out = readIn(dir, 'public/data/places.json');
+    assert.equal(out.length, real.length);
+    assert.equal(dupIds(out, 'kakaoId'), 0);
+    assert.equal(dupIds(out, 'googlePlaceId'), 0);
+    // 중복이 아니던 곳의 외부 ID 는 그대로다.
+    const before = new Map(real.map((p) => [p.placeId, p]));
+    const count = (places, field) => new Map(places.filter((p) => p[field]).reduce((m, p) => m.set(p[field], (m.get(p[field]) ?? 0) + 1), new Map()));
+    for (const field of ['kakaoId', 'googlePlaceId']) {
+      const n = count(real, field);
+      for (const p of out) {
+        const was = before.get(p.placeId)[field];
+        if (was && n.get(was) === 1) assert.equal(p[field], was, `${p.name} 의 ${field} 가 바뀌었다`);
+      }
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 같은 high 면 이름이 정확히 같은 후보가 더 가까운 접두 후보보다 앞선다', () => {
+  const place = { ...SHARED_BASE, id: 1, name: '아루히', placeId: '11', naverUrl: 'https://map.naver.com/v5/entry/place/11' };
+  const dir = tempWith({ 'public/data/places.json': [place] });
+  try {
+    const p = matchThenPlaces(dir, [
+      { id: 'K1', place_name: '아루히 니와', x: '127', y: '37.5', category_name: '음식점 > 일식' }, // 0m · 접두
+      { id: 'K9', place_name: '아루히', x: '127', y: '37.5003', category_name: '음식점 > 일식' }, // 약 33m · 정확히 같음
+    ]);
+    assert.equal(p.kakaoId, 'K9');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('match.mjs: 구글 ID 를 붙일 때 구글 쪽 이름을 남긴다(나눠 가진 ID 를 가를 때 쓴다)', () => {
+  const place = { ...SHARED_BASE, id: 1, name: '아루히', placeId: '11', naverUrl: 'https://map.naver.com/v5/entry/place/11' };
+  const dir = tempWith({ 'public/data/places.json': [place] });
+  try {
+    const stub = `globalThis.fetch = async (url) => String(url).includes('googleapis')
+      ? new Response(JSON.stringify({ places: [{ id: 'G9', displayName: { text: '아루히' }, location: { latitude: 37.5, longitude: 127 } }] }), { status: 200 })
+      : new Response(JSON.stringify({ documents: [] }), { status: 200 });`;
+    const r = runIn(dir, './match.mjs', ['--delay=0'], { stub, env: { KAKAO_REST_KEY: 'test', GOOGLE_PLACES_KEY: 'test' } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const m = readIn(dir, 'raw/match.json')[11];
+    assert.equal(m.googlePlaceId, 'G9');
+    assert.equal(m.googleName, '아루히');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 it('구글 키가 없을 때 안내에 Mac 에서 넣는 법도 있다', () => {
   for (const f of ['google-fill.mjs', 'google-verify-match.mjs']) {
-    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    const src = fs.readFileSync(new URL(f, import.meta.url), 'utf8');
     assert.match(src, /Mac, bash: {3}export GOOGLE_PLACES_KEY=/, f);
     assert.match(src, /PowerShell: {2}\$env:GOOGLE_PLACES_KEY/, f);
   }
 });
 
+await Promise.all(pending);
 console.log(`${passed}개 통과${process.exitCode ? ' · 실패 있음' : ''}`);

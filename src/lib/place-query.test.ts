@@ -3,6 +3,7 @@ import { buildIndex } from './search';
 import {
   buildPlaceResults,
   diagnoseEmpty,
+  leadEmptyAction,
   filterPlaces,
   outsideResultCount,
   ratingsCapabilities,
@@ -110,13 +111,33 @@ describe('capabilities and empty diagnosis', () => {
   });
 
   it.each([
-    [{ near: true, activeFilters: true, mapScope: true, searchText: true }, 'near'],
+    [{ near: true, nearCount: 0, activeFilters: true, mapScope: true, searchText: true }, 'near'],
     [{ near: false, activeFilters: true, mapScope: true, searchText: true }, 'filters'],
     [{ near: false, activeFilters: false, mapScope: true, searchText: true }, 'map'],
     [{ near: false, activeFilters: false, mapScope: false, searchText: true }, 'search'],
     [{ near: false, activeFilters: false, mapScope: false, searchText: false }, 'none'],
   ] as const)('빈 결과 원인을 우선순위로 고른다', (input, reason) => {
     expect(diagnoseEmpty(input)).toBe(reason);
+  });
+
+  it('위치 검색 중이라도 반경 안에 가게가 있으면 반경이 아니라 필터·검색어를 원인으로 본다', () => {
+    // 12-12 실측: 「강남역」 27곳 → 일식 분류가 남은 채 「ㄱㅂ」 → 「반경 500m 안에 맛집이 없습니다」.
+    expect(diagnoseEmpty({ near: true, nearCount: 27, activeFilters: true, mapScope: false, searchText: true })).toBe('filters');
+    expect(diagnoseEmpty({ near: true, nearCount: 27, activeFilters: false, mapScope: false, searchText: true })).toBe('search');
+    // 반경 안에 정말 아무것도 없을 때만 반경 탓이다.
+    expect(diagnoseEmpty({ near: true, nearCount: 0, activeFilters: true, mapScope: false, searchText: true })).toBe('near');
+  });
+
+  it('빈 결과 버튼은 원인에 맞는 것을 맨 앞에 둔다', () => {
+    const actions = [
+      { key: 'widen', label: '더 넓게 찾기' },
+      { key: 'reset', label: '조건 모두 지우기' },
+      { key: 'clear', label: '검색어 지우기' },
+      { key: 'all', label: '전체에서 보기' },
+    ] as const;
+    expect(leadEmptyAction([...actions], 'filters').map((a) => a.key)).toEqual(['reset', 'widen', 'clear', 'all']);
+    expect(leadEmptyAction([...actions], 'search').map((a) => a.key)).toEqual(['clear', 'widen', 'reset', 'all']);
+    expect(leadEmptyAction([...actions], 'near').map((a) => a.key)).toEqual(['widen', 'reset', 'clear', 'all']);
   });
 });
 

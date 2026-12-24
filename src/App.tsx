@@ -23,6 +23,7 @@ import type { PageProps } from './pages/types';
 import { haversine } from './lib/geo';
 import { highlightOf, keywordRates } from './lib/highlights';
 import { locate } from './lib/locate';
+import { leadEmptyAction, type EmptyActionKey } from './lib/place-query';
 import { readView, withPrefs, writePrefs, writeView } from './lib/prefs';
 import { summarize } from './lib/rating';
 import { countBy, shortSido } from './lib/regions';
@@ -271,15 +272,18 @@ export default function App() {
     return undefined;
   })();
 
-  const emptyActions: { label: string; onClick: () => void }[] = [];
-  if (search.near && search.radius < 2000) emptyActions.push({ label: '더 넓게 찾기', onClick: search.widenRadius });
-  if (search.activeFilters) emptyActions.push({ label: '조건 모두 지우기', onClick: search.resetFilters });
-  if (!search.near && search.scope === 'map') emptyActions.push({ label: '전체에서 보기', onClick: () => search.setScope('all') });
-  if (search.textFilter.trim()) emptyActions.push({ label: '검색어 지우기', onClick: search.clearSearch });
-  if (search.near) emptyActions.push({
+  const actionList: { key: EmptyActionKey; label: string; onClick: () => void }[] = [];
+  if (search.near && search.radius < 2000) actionList.push({ key: 'widen', label: '더 넓게 찾기', onClick: search.widenRadius });
+  if (search.activeFilters) actionList.push({ key: 'reset', label: '조건 모두 지우기', onClick: search.resetFilters });
+  if (!search.near && search.scope === 'map') actionList.push({ key: 'scope', label: '전체에서 보기', onClick: () => search.setScope('all') });
+  if (search.textFilter.trim()) actionList.push({ key: 'clear', label: '검색어 지우기', onClick: search.clearSearch });
+  if (search.near) actionList.push({
+    key: 'all',
     label: '전체에서 보기',
     onClick: () => { search.clearNear(); search.setScope('all'); },
   });
+  // 원인을 푸는 버튼을 맨 앞에 둔다(조건 때문이면 「조건 모두 지우기」가 먼저).
+  const emptyActions = leadEmptyAction(actionList, search.emptyReason);
 
   const resetKey = [
     search.sort, search.textFilter, search.categories.join('|'), search.openOnly, search.minScore,
