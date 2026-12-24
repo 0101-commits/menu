@@ -9,6 +9,7 @@
 // 타입은 Node 24 가 그대로 벗겨 읽는다(별도 빌드 불필요).
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { parseRegion } from './lib/region.mjs';
 import { parseNaver, parseKakao } from '../shared/parse-place.mjs';
 import { judge, norm, distanceM, nameMatch, verifyVerdict } from './lib/match-rules.mjs';
@@ -505,6 +506,14 @@ it('카카오: AI 요약과 시간대별 방문을 줄여 담는다', () => {
 
 it('카카오: 영업상태가 Y 가 아니면 폐업 표시', () => {
   assert.equal(parseKakao({ summary: { status: 'C' } }).closed, true);
+});
+
+it('구글 키가 없을 때 안내에 Mac 에서 넣는 법도 있다', () => {
+  for (const f of ['google-fill.mjs', 'google-verify-match.mjs']) {
+    const src = readFileSync(new URL(f, import.meta.url), 'utf8');
+    assert.match(src, /Mac, bash: {3}export GOOGLE_PLACES_KEY=/, f);
+    assert.match(src, /PowerShell: {2}\$env:GOOGLE_PLACES_KEY/, f);
+  }
 });
 
 console.log(`${passed}개 통과${process.exitCode ? ' · 실패 있음' : ''}`);
