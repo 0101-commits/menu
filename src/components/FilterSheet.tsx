@@ -49,7 +49,7 @@ export function FilterSheet({ open, onClose, search, places, discover, onDiscove
         {Toggle('평점 높은 순', search.sort === 'rating', () => search.setSort('rating'))}
         {Toggle('리뷰 많은 순', search.sort === 'reviews', () => search.setSort('reviews'))}
       </Group>
-      <Group title="찾는 범위">
+      <Group title="검색 범위">
         {search.near ? RADII.map((r) =>
           Toggle(`${search.near!.label}에서 ${r >= 1000 ? `${r / 1000}km` : `${r}m`}`, search.radius === r, () => search.setRadius(r))) : (
           <>
@@ -74,7 +74,7 @@ export function FilterSheet({ open, onClose, search, places, discover, onDiscove
       </section>
       <Group title="지도">
         {Toggle('주변 둘러보기', discover, () => onDiscoverChange(!discover))}
-        {Toggle('지도를 움직이면 목록도 바꾸기', follow, () => onFollowChange(!follow))}
+        {Toggle('지도 이동 시 목록 갱신', follow, () => onFollowChange(!follow))}
       </Group>
       <p className="m-0 pb-2 text-xs text-fg-muted">「주변 둘러보기」를 켜면 저장하지 않은 음식점도 지도에 점선 원으로 보여요.</p>
     </Sheet>

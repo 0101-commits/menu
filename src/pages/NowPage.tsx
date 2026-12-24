@@ -99,7 +99,7 @@ export function NowPage({ places, rates, onLocate, mapCenter, ratings, means, vi
             {notice && (
               <div className="mx-5 mb-4 p-3.5 rounded-xl bg-surface-fill text-sm text-fg" role="status">
                 <p className="m-0">{notice}</p>
-                {origin && <p className="m-0 mt-1 text-fg-muted">지금은 보고 있는 지도의 가운데를 기준으로 골랐어요.</p>}
+                {origin && <p className="m-0 mt-1 text-fg-muted">지금은 보고 있는 지도의 중심을 기준으로 골랐어요.</p>}
                 <button type="button" onClick={start} className="mt-1 min-h-11 font-bold text-fg underline underline-offset-4">현재 위치 다시 찾기</button>
               </div>
             )}

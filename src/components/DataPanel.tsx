@@ -172,7 +172,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
             {data && staleDays !== null && data.myplaceFetchedAt && (
               <Callout.Root tone="warning" className="mb-3" role="status">
                 <Callout.Content>
-                  <Callout.Title>즐겨찾기를 {staleDays}일째 받지 못했어요</Callout.Title>
+                  <Callout.Title>저장 목록을 {staleDays}일째 받지 못했어요</Callout.Title>
                   <Callout.Description>
                     네이버 로그인 쿠키가 만료됐을 수 있어요. 마지막 수집 {formatMonthDay(data.myplaceFetchedAt)}
                   </Callout.Description>
@@ -181,10 +181,10 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
             )}
             {data && (
               <dl className="m-0 grid grid-cols-[1fr_auto] gap-x-3 gap-y-2 text-sm">
-                <dt className="text-fg-muted">즐겨찾기 수집일</dt>
+                <dt className="text-fg-muted">저장 목록 수집일</dt>
                 <dd className="m-0 font-medium">{data.myplaceFetchedAt ? formatMetaDate(data.myplaceFetchedAt) : '기록 없음'}</dd>
                 <dt className="text-fg-muted">평점 갱신일</dt><dd className="m-0 font-medium">{formatMetaDate(data.ratingsAt ?? data.generatedAt)}</dd>
-                <dt className="text-fg-muted">즐겨찾기</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd>
+                <dt className="text-fg-muted">저장 목록</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd>
                 <dt className="text-fg-muted">네이버 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withNaver, data.places.total)}</dd>
                 <dt className="text-fg-muted">카카오 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withKakao, data.places.total)}</dd>
                 <dt className="text-fg-muted">구글 장소 연결</dt><dd className="m-0 tabular-nums">{coverage(data.places.withGoogleId, data.places.total)}</dd>
