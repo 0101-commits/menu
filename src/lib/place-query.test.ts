@@ -5,7 +5,6 @@ import {
   diagnoseEmpty,
   leadEmptyAction,
   filterPlaces,
-  numberedPlaceIds,
   outsideResultCount,
   ratingsCapabilities,
   scopedPlaces,
@@ -104,12 +103,6 @@ describe('sort and derived results', () => {
   it('지도 밖 검색 결과 수를 같은 필터로 센다', () => {
     expect(outsideResultCount(places, 0, filters({ text: '김밥' }), { near: false, scope: 'map' })).toBe(1);
   });
-
-  it('지도 번호는 상위 20개까지만 목록 순서를 따른다', () => {
-    const many = Array.from({ length: 25 }, (_, index) => place({ id: index + 1, placeId: String(index + 1) }));
-    expect(numberedPlaceIds(many)).toHaveLength(20);
-    expect(numberedPlaceIds(many)[19]).toBe('20');
-  });
 });
 
 describe('capabilities and empty diagnosis', () => {
@@ -137,10 +130,10 @@ describe('capabilities and empty diagnosis', () => {
 
   it('빈 결과 버튼은 원인에 맞는 것을 맨 앞에 둔다', () => {
     const actions = [
-      { key: 'widen', label: '반경 넓히기' },
-      { key: 'reset', label: '필터 초기화' },
+      { key: 'widen', label: '더 넓게 찾기' },
+      { key: 'reset', label: '조건 모두 지우기' },
       { key: 'clear', label: '검색어 지우기' },
-      { key: 'all', label: '전체 목록 보기' },
+      { key: 'all', label: '전체에서 보기' },
     ] as const;
     expect(leadEmptyAction([...actions], 'filters').map((a) => a.key)).toEqual(['reset', 'widen', 'clear', 'all']);
     expect(leadEmptyAction([...actions], 'search').map((a) => a.key)).toEqual(['clear', 'widen', 'reset', 'all']);

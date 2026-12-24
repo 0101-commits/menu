@@ -42,7 +42,7 @@ const { openStatus, isOpenNow, todayIndex } = await import('../src/lib/hours.ts'
 const { summarize, computeMeans, formatCount, formatPrice } = await import('../src/lib/rating.ts');
 const { parseQuery, toChoseong, isChoseongQuery, buildIndex, searchPlaces } = await import('../src/lib/search.ts');
 const { readUrl, toSearch } = await import('../src/lib/url-state.ts');
-const { groupOf, colorOf } = await import('../src/lib/categories.ts');
+const { groupOf } = await import('../src/lib/categories.ts');
 
 let passed = 0;
 const pending = [];
@@ -186,7 +186,7 @@ it('쉬는 시간 안이면 영업 중이 아니다', () => {
   const hours = ['07:00 ~ 19:00 (브레이크 14:00 ~ 15:00)', '', '', '', '', '', ''];
   const s = openStatus(hours, at(14, 23));
   assert.equal(s.state, 'break');
-  assert.equal(s.text, '브레이크타임 · 15:00에 다시 엽니다');
+  assert.equal(s.text, '브레이크타임, 15:00에 다시 열어요');
   assert.equal(isOpenNow(hours, at(14, 23)), false);
 });
 
@@ -194,7 +194,7 @@ it('쉬는 시간 경계: 시작 시각은 쉼, 끝 시각은 영업, 한 시간
   const hours = ['07:00 ~ 19:00 (브레이크 14:00 ~ 15:00)', '', '', '', '', '', ''];
   assert.equal(openStatus(hours, at(14)).state, 'break');
   assert.equal(openStatus(hours, at(15)).state, 'open');
-  assert.equal(openStatus(hours, at(13, 30)).text, '곧 브레이크타임 · 14:00부터');
+  assert.equal(openStatus(hours, at(13, 30)).text, '곧 브레이크타임, 14:00부터');
   assert.equal(isOpenNow(hours, at(13, 30)), true); // 아직은 열려 있다
   assert.equal(openStatus(hours, at(12)).state, 'open');
 });
@@ -339,8 +339,8 @@ it('빈 상태는 빈 쿼리', () => {
 // ---------- 카테고리 색군 ----------
 it('14 종이 모두 색군을 갖는다', () => {
   const cats = ['한식','술집','카페','구이','양식','디저트','일식','중식','국물','해산물','분식','면','기타','아시아'];
-  for (const c of cats) assert.ok(/^#[0-9A-Fa-f]{6}$/.test(colorOf(c)), c);
-  assert.equal(groupOf('일식').key, 'sea');
+  for (const c of cats) assert.ok(/^#[0-9A-Fa-f]{6}$/.test(groupOf(c).color), c);
+  assert.equal(groupOf('일식').key, 'japanese');
   assert.equal(groupOf('구이').key, 'meat');
   assert.equal(groupOf('없는분류').key, 'other');
 });
@@ -1182,6 +1182,14 @@ it('match.mjs: 구글 ID 를 붙일 때 구글 쪽 이름을 남긴다(나눠 �
     assert.equal(m.googlePlaceId, 'G9');
     assert.equal(m.googleName, '아루히');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+it('구글 키가 없을 때 안내에 Mac 에서 넣는 법도 있다', () => {
+  for (const f of ['google-fill.mjs', 'google-verify-match.mjs']) {
+    const src = fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+    assert.match(src, /Mac, bash: {3}export GOOGLE_PLACES_KEY=/, f);
+    assert.match(src, /PowerShell: {2}\$env:GOOGLE_PLACES_KEY/, f);
+  }
 });
 
 await Promise.all(pending);

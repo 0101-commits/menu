@@ -46,7 +46,7 @@ if (!KEY) {
   console.error(
     'GOOGLE_PLACES_KEY 가 없습니다.\n' +
       '  PowerShell:  $env:GOOGLE_PLACES_KEY = "..."\n' +
-      '  bash:        export GOOGLE_PLACES_KEY=...',
+      '  Mac, bash:   export GOOGLE_PLACES_KEY="..."',
   );
   process.exit(1);
 }

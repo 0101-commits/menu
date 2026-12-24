@@ -1,3 +1,4 @@
+import { groupOfPlace, toGroupKeys } from './categories';
 import type { Place, RatingsMap } from '../types';
 import type { SearchIndexEntry } from './search';
 import { searchPlaces } from './search';
@@ -75,7 +76,10 @@ export function filterPlaces(input: Place[], filters: PlaceFilters): Place[] {
   if (filters.region.sido) list = list.filter((place) => place.sido === filters.region.sido);
   if (filters.region.sigungu) list = list.filter((place) => place.sigungu === filters.region.sigungu);
   if (filters.region.dong) list = list.filter((place) => place.dong === filters.region.dong);
-  if (filters.categories.length) list = list.filter((place) => filters.categories.includes(place.category));
+  if (filters.categories.length) {
+    const keys = toGroupKeys(filters.categories);
+    list = list.filter((place) => keys.includes(groupOfPlace(place).key));
+  }
 
   if (filters.text.trim()) {
     const allowed = new Set(list.map((place) => place.placeId));
@@ -182,8 +186,4 @@ export function leadEmptyAction<T extends { key: EmptyActionKey }>(actions: T[],
   const lead = LEAD_ACTION[reason];
   if (!lead) return actions;
   return [...actions.filter((a) => a.key === lead), ...actions.filter((a) => a.key !== lead)];
-}
-
-export function numberedPlaceIds(places: Place[], limit = 20): string[] {
-  return places.slice(0, limit).map((place) => place.placeId);
 }

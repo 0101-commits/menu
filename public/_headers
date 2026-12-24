@@ -1,0 +1,5 @@
+# 외부 스크립트 차단(CSP) — 적지 않은 바깥 주소는 막힌다(2026-12-23부터). 새 주소를 쓰면 여기에도 더한다. 급히 풀려면 -Report-Only 를 붙인다.
+# 카카오 지도가 문자열을 코드로 바꿔 실행해 'unsafe-eval' 이 필요하다. index.html 의 인라인 스크립트를 바꾸면 sha256 값도 바꿔야 한다.
+/*
+  X-Content-Type-Options: nosniff
+  Content-Security-Policy: default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'sha256-TyzejW8iB3TRkWBW5Sfp1x/mZvrC9N9d92YycJkDEvs=' 'unsafe-eval' https://dapi.kakao.com https://t1.kakaocdn.net https://*.daumcdn.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' data: https://cdn.jsdelivr.net; img-src 'self' data: blob: https:; connect-src 'self' https://matpin-ratings.e-hcg.workers.dev https://*.kakao.com https://*.daumcdn.net

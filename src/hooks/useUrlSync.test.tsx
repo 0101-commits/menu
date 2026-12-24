@@ -13,7 +13,7 @@ function useHarness() {
   const [selectedPlace, setSelectedPlace] = useState<Place | null>(null);
   const [snap, setSnap] = useState<Snap>('half');
   const close = useUrlSync({
-    initial: {}, places: [first], desktop: false, setSnap,
+    initial: {}, skipRestoreRef: { current: false }, places: [first], desktop: false, setSnap,
     detailPlace, setDetailPlace, setSelectedPlace,
     near: null, radius: 500, categories: [], textFilter: '', sort: 'rating',
     openOnly: false, minScore: null, unvisitedOnly: false, againOnly: false, situations: [], scope: 'map', discover: false,
@@ -42,12 +42,12 @@ describe('useUrlSync', () => {
     expect(window.location.search).toContain('place=2');
   });
 
-  it('popstate에서 place가 없으면 상세을 닫고 half로 돌아간다', () => {
+  it('popstate에서 place가 없으면 상세와 고른 핀을 함께 푼다', () => {
     const { result } = renderHook(useHarness);
     act(() => result.current.setDetailPlace(first));
     act(() => window.history.replaceState({}, '', '/menu/'));
     act(() => window.dispatchEvent(new PopStateEvent('popstate')));
     expect(result.current.detailPlace).toBeNull();
-    expect(result.current.snap).toBe('half');
+    expect(result.current.selectedPlace).toBeNull();
   });
 });

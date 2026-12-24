@@ -8,7 +8,7 @@
 
 import { X, ExternalLink, Bookmark, RotateCw } from 'lucide-react';
 import type { Discovered, Ratings } from '../types';
-import { RatingRow } from './RatingRow';
+import { formatCount, rawOf } from '../lib/rating';
 
 interface Props {
   item: Discovered;
@@ -23,23 +23,24 @@ interface Props {
 }
 
 export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, onRetry, onClose }: Props) {
+  const score = rawOf(ratings, 'kakao')?.score;
   return (
     <div className="bg-surface-raised text-fg rounded-xl shadow-xl border border-dashed border-line-strong p-3 w-[272px]">
       <div className="flex justify-between items-start gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <Bookmark className="w-3 h-3 shrink-0 text-fg-subtle" aria-hidden="true" />
+            <Bookmark className="w-3 h-3 shrink-0 text-fg-muted" aria-hidden="true" />
             <h3 className="font-bold text-base text-fg m-0 truncate">{item.name}</h3>
           </div>
-          <p className="m-0 mt-0.5 text-xs text-fg-subtle truncate">
-            저장 안 함{item.category ? ` · ${item.category}` : ''}
+          <p className="m-0 mt-0.5 text-xs text-fg-muted truncate">
+            저장 안 함{item.category ? `, ${item.category}` : ''}
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="닫기"
-          className="grid place-items-center w-9 h-9 -mr-1.5 -mt-1.5 shrink-0 rounded-lg text-fg-subtle hover:text-fg hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="grid place-items-center w-11 h-11 -mr-2 -mt-2 shrink-0 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <X className="w-4 h-4" />
         </button>
@@ -49,21 +50,23 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
 
       <div className="mt-2.5 pt-2.5 border-t border-line-subtle">
         {unavailable ? (
-          <p className="m-0 text-xs text-fg-subtle">평점 조회가 설정되지 않았습니다</p>
+          <p className="m-0 text-xs text-fg-muted">별점은 카카오맵에서 볼 수 있어요</p>
         ) : failed ? (
           <div className="flex items-center justify-between gap-2">
-            <p className="m-0 text-xs text-[var(--matpin-closing)]">평점을 불러오지 못했습니다</p>
+            <p className="m-0 text-xs text-[var(--matpin-closing)]">별점을 불러오지 못했어요</p>
             <button
               type="button"
               onClick={onRetry}
-              className="shrink-0 inline-flex items-center gap-1 min-h-9 px-2 rounded-lg text-xs font-medium text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="shrink-0 inline-flex items-center gap-1 min-h-11 px-2 rounded-lg text-xs font-medium text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <RotateCw className="w-3 h-3" aria-hidden="true" />
               다시 시도
             </button>
           </div>
         ) : (
-          <RatingRow ratings={ratings} loading={loading} />
+          <p className="m-0 text-sm text-fg tabular-nums" role="status">
+            {loading ? '별점을 불러오는 중' : score != null ? `카카오맵 ${score.toFixed(1)}, 별점 ${formatCount(ratings?.kakao?.count)}개` : '카카오맵에 별점이 없어요'}
+          </p>
         )}
       </div>
 

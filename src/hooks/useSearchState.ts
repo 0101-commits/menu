@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Place, RatingsMap } from '../types';
 import type { AppState, SortKey } from '../lib/url-state';
 import { buildIndex, parseQuery } from '../lib/search';
+import { toGroupKeys } from '../lib/categories';
 import { geocodePlace } from '../lib/kakao';
 import { type SourceMeans } from '../lib/rating';
 import { SITUATIONS, hasSavedAt, parseSituations, situationCounts, type SituationKey } from '../lib/situations';
@@ -9,7 +10,6 @@ import {
   buildPlaceResults,
   diagnoseEmpty,
   filterPlaces,
-  numberedPlaceIds,
   outsideResultCount,
   ratingsCapabilities,
   scopedPlaces,
@@ -31,18 +31,19 @@ interface Options {
   means: SourceMeans;
   visiblePlaces: Place[] | null;
   mapCenter: { lat: number; lng: number } | null;
-  selectedPlace: Place | null;
+  /** 현재 위치를 읽었으면 그 좌표. 거리의 기준이 된다. */
+  me: { lat: number; lng: number } | null;
   visitedIds: ReadonlySet<string>;
   /** 평가가 「또 갈래」인 곳 */
   againIds: ReadonlySet<string>;
 }
 
 export function useSearchState({
-  initial, places, ratings, means, visiblePlaces, mapCenter, selectedPlace, visitedIds, againIds,
+  initial, places, ratings, means, visiblePlaces, mapCenter, me, visitedIds, againIds,
 }: Options) {
   const [query, setQuery] = useState(initial.q ?? initial.near ?? '');
   const [textFilter, setTextFilter] = useState(initial.q ?? '');
-  const [categories, setCategories] = useState<string[]>(initial.cat ?? []);
+  const [categories, setCategories] = useState<string[]>(() => toGroupKeys(initial.cat ?? []));
   const [near, setNear] = useState<Near | null>(null);
   const [radius, setRadius] = useState(initial.r ?? 500);
   const [scope, setScope] = useState<'map' | 'all'>(initial.all ? 'all' : 'map');
@@ -53,7 +54,7 @@ export function useSearchState({
   const [unvisitedOnly, setUnvisitedOnlyRaw] = useState(Boolean(initial.unvisited) && !initial.again);
   const [againOnly, setAgainOnlyRaw] = useState(Boolean(initial.again));
   const [situations, setSituations] = useState<SituationKey[]>(() => parseSituations(initial.sit));
-  const [sort, setSort] = useState<SortKey>(initial.sort ?? 'distance');
+  const [savedSort, setSort] = useState<SortKey>(initial.sort ?? 'distance');
   const [geocoding, setGeocoding] = useState(false);
   const [searchNotice, setSearchNotice] = useState<string | null>(null);
 
@@ -88,13 +89,16 @@ export function useSearchState({
   const runSearch = useCallback(async (input?: string) => {
     if (input != null) setQuery(input);
     const parsed = parseQuery(input ?? query);
-    if (parsed.categories.length) setCategories((prev) => [...new Set([...prev, ...parsed.categories])]);
+    if (parsed.categories.length) setCategories((prev) => toGroupKeys([...prev, ...parsed.categories]));
     setSearchNotice(null);
     const text = parsed.text.trim();
     if (!text) { setNear(null); setTextFilter(''); setRegion(EMPTY_REGION); return; }
 
     const looksLikePlace = /(역|공원|대학교|터미널|공항|시장|광장|타워|스퀘어)$/.test(text);
-    if (!looksLikePlace && places.some((place) => place.name.includes(text))) {
+    // 「성수」처럼 동네 이름이면 이름에 그 말이 든 가게가 있어도 그 동네로 간다.
+    const isRegion = text.length >= 2 && !places.some((place) => place.name === text)
+      && places.some((place) => place.dong?.startsWith(text) || place.sigungu?.startsWith(text));
+    if (!looksLikePlace && !isRegion && places.some((place) => place.name.includes(text))) {
       setNear(null);
       setTextFilter(text);
       return;
@@ -110,7 +114,7 @@ export function useSearchState({
       } else {
         setNear(null);
         setTextFilter(text);
-        setSearchNotice(`'${text}' 위치를 찾지 못했습니다. 가게 이름으로 찾아봅니다.`);
+        setSearchNotice(`'${text}' 위치를 찾지 못해 가게 이름으로 찾았어요.`);
       }
     } finally {
       setGeocoding(false);
@@ -130,10 +134,8 @@ export function useSearchState({
     if (!value.trim()) { setNear(null); setSearchNotice(null); }
   }, []);
 
-  const origin = useMemo(
-    () => near ?? (selectedPlace ? { lat: selectedPlace.lat, lng: selectedPlace.lng } : null),
-    [near, selectedPlace],
-  );
+  // 고른 가게를 기준으로 삼지 않는다. 가게를 누를 때마다 목록 순서가 바뀌어 보던 자리를 잃는다.
+  const origin = near ?? me;
   const distanceOrigin = useMemo(() => origin ?? mapCenter, [origin, mapCenter]);
   const { hasHours, hasScores } = useMemo(() => ratingsCapabilities(ratings), [ratings]);
 
@@ -141,6 +143,10 @@ export function useSearchState({
     region, categories, text: textFilter, index, unvisitedOnly, visitedIds, againOnly, againIds,
     situations, openOnly, minScore, ratings, means,
   }), [region, categories, textFilter, index, unvisitedOnly, visitedIds, againOnly, againIds, situations, openOnly, minScore, ratings, means]);
+
+  // 잴 기준점이 없는 동안만 평점순으로 보인다. 고른 값(savedSort)은 바꾸지 않아 위치를 찾으면 되돌아온다.
+  const canSortDistance = Boolean(origin);
+  const sort: SortKey = savedSort === 'distance' && !canSortDistance ? 'rating' : savedSort;
 
   const filtered = useMemo(() => buildPlaceResults(
     { places, visiblePlaces, near, radius, scope },
@@ -152,32 +158,6 @@ export function useSearchState({
     places, filtered.length, filterOptions, { near: Boolean(near), scope },
   ), [places, filtered.length, filterOptions, near, scope]);
 
-  const canSortDistance = Boolean(origin);
-  useEffect(() => {
-    if (sort === 'distance' && !canSortDistance) setSort('rating');
-  }, [sort, canSortDistance]);
-
-  const pickNow = useCallback(() => {
-    if (!navigator.geolocation) { setSearchNotice('이 브라우저에서는 위치 기능을 쓸 수 없습니다. 검색으로 지역을 찾아 주세요.'); return; }
-    setGeocoding(true);
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setNear({ label: '현재 위치', lat: position.coords.latitude, lng: position.coords.longitude });
-        setRadius(1000);
-        setOpenOnly(hasHours);
-        setSort('rating');
-        setQuery('');
-        setTextFilter('');
-        setSearchNotice(null);
-        setGeocoding(false);
-      },
-      () => {
-        setSearchNotice('위치를 가져오지 못했습니다. 주소창 왼쪽 자물쇠 아이콘 › 위치 › 허용으로 바꾼 뒤 다시 눌러 주세요.');
-        setGeocoding(false);
-      },
-      { enableHighAccuracy: true, timeout: 10000 },
-    );
-  }, [hasHours]);
 
   const activeFilters = Boolean(
     categories.length || region.sido || region.sigungu || region.dong || openOnly || minScore != null || unvisitedOnly || againOnly || situations.length > 0,
@@ -220,13 +200,6 @@ export function useSearchState({
   const clearSearch = useCallback(() => { setQuery(''); setTextFilter(''); setSearchNotice(null); }, []);
   const widenRadius = useCallback(() => setRadius((value) => value < 500 ? 500 : value < 1000 ? 1000 : 2000), []);
 
-  const available = useMemo(() => [...new Set(places.map((place) => place.category))], [places]);
-  const counts = useMemo(() => {
-    const result: Record<string, number> = {};
-    for (const place of filtered) result[place.category] = (result[place.category] ?? 0) + 1;
-    return result;
-  }, [filtered]);
-  const numbered = useMemo(() => numberedPlaceIds(filtered), [filtered]);
   const focus = useMemo(
     () => near ? { lat: near.lat, lng: near.lng, radius, key: Date.now() } : null,
     [near, radius],
@@ -238,10 +211,10 @@ export function useSearchState({
   return {
     query, setQuery, textFilter, categories, setCategories, near, setNear, radius, setRadius,
     scope, setScope, region, setRegion, regionOpen, setRegionOpen, openOnly, setOpenOnly,
-    minScore, setMinScore, unvisitedOnly, setUnvisitedOnly, againOnly, setAgainOnly, situations, toggleSituation, situationChips, sort, setSort,
-    geocoding, searchNotice, setSearchNotice, runSearch, handleQueryChange, pickNow,
+    minScore, setMinScore, unvisitedOnly, setUnvisitedOnly, againOnly, setAgainOnly, situations, toggleSituation, situationChips, sort, savedSort, setSort,
+    geocoding, searchNotice, setSearchNotice, runSearch, handleQueryChange,
     filtered, allFiltered, outsideCount, origin, distanceOrigin, hasHours, hasScores,
     canSortDistance, activeFilters, emptyReason, resetFilters, clearNear, clearSearch, widenRadius,
-    available, counts, numbered, focus,
+    focus,
   };
 }

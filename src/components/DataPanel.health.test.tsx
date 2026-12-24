@@ -58,10 +58,10 @@ describe('googleStatus', () => {
   });
   it('마지막이 성공이면 그 날짜', () => {
     expect(googleStatus({ ...base, google: true, googleOkAt: '2026-12-11T20:00:00Z', googleErrAt: '2026-12-01T00:00:00Z' }))
-      .toEqual({ ok: true, text: '구글 사용 가능 · 마지막 갱신 12월 12일' });
+      .toEqual({ ok: true, text: '구글 사용 가능, 마지막 갱신 12월 12일' });
   });
   it('마지막이 실패면 실패 중 + 마지막 성공(없으면 없음)', () => {
     expect(googleStatus({ ...base, google: true, googleErrAt: '2026-12-11T00:00:00Z' }))
-      .toEqual({ ok: false, text: '구글 평점 갱신 실패 중 · 성공 기록 없음' });
+      .toEqual({ ok: false, text: '구글 평점 갱신 실패 중, 성공 기록 없음' });
   });
 });

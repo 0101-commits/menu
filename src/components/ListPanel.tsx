@@ -20,8 +20,8 @@ import { useEffect, useRef, useState } from 'react';
 export type Snap = 'peek' | 'half' | 'full';
 
 /** 스냅별 시트 높이. 숫자는 px 또는 뷰포트 높이 비율이다. */
-const PEEK_PX = 96;
-const HALF_RATIO = 0.66;
+const PEEK_PX = 92;
+const HALF_RATIO = 0.52;
 const FULL_RATIO = 0.92;
 
 const HEIGHT: Record<Snap, string> = {

@@ -119,10 +119,10 @@ export function googleStatus(health: WorkerHealth): { ok: boolean; text: string 
   if (Number.isFinite(errAt) && (!hasOk || errAt > okAt)) {
     return {
       ok: false,
-      text: `구글 평점 갱신 실패 중 · ${hasOk ? `마지막 성공 ${formatMonthDay(health.googleOkAt!)}` : '성공 기록 없음'}`,
+      text: `구글 평점 갱신 실패 중, ${hasOk ? `마지막 성공 ${formatMonthDay(health.googleOkAt!)}` : '성공 기록 없음'}`,
     };
   }
-  return { ok: true, text: hasOk ? `구글 사용 가능 · 마지막 갱신 ${formatMonthDay(health.googleOkAt!)}` : '구글 사용 가능' };
+  return { ok: true, text: hasOk ? `구글 사용 가능, 마지막 갱신 ${formatMonthDay(health.googleOkAt!)}` : '구글 사용 가능' };
 }
 
 /** Worker 배포본 상태. 키 값이나 평점 데이터는 받지 않는다. */
