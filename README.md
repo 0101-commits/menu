@@ -144,7 +144,7 @@ curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
 | `GET /health` | 배포본 표식(커밋·날짜)·구글 키 유무·구글 호출 마지막 성공(`googleOkAt`)·실패(`googleErrAt`, `googleError`) 시각. 키 값은 안 준다 |
 
 구글 키가 「붙어 있다」와 「먹힌다」는 다르다. 데이터 패널의 「구글 …」 줄은 `/health` 의 마지막 성공·실패
-시각으로 정한다 — 마지막이 실패면 「구글 평점 갱신 실패 중 · 마지막 성공 M월 D일」이 뜬다. GitHub 쪽 키는
+시각으로 정한다 — 마지막이 실패면 「구글 평점 갱신 실패 중, 마지막 성공 M월 D일」이 뜬다. GitHub 쪽 키는
 `match.mjs` 가 `raw/google-status.json` 에 상태를 남기고, 동기화·보강 워크플로가 거절이면 `google-key` 이슈를
 열고 다시 성공하면 닫는다(`scripts/lib/ci-report.mjs`). 키를 새로 만드는 일은 Google Cloud 콘솔에서 사람이 한다.
 
