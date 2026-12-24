@@ -107,5 +107,8 @@ final class CoreTests: XCTestCase {
         let wide = Clustering.clusters(places, center: center, latSpan: 0.1, lngSpan: 0.1)
         XCTAssertEqual(wide.map(\.places.count), [2])
         XCTAssertEqual(Clustering.clusters(places, center: center, latSpan: 0.004, lngSpan: 0.004).count, 2)
+        // 격자 경계를 사이에 둔 가까운 두 곳은 하나로 합친다.
+        let edge = [try place("4", "라", lat: 37.0082), try place("5", "마", lat: 37.0084)]
+        XCTAssertEqual(Clustering.clusters(edge, center: center, latSpan: 0.1, lngSpan: 0.1).map(\.places.count), [2])
     }
 }

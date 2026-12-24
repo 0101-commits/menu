@@ -247,11 +247,23 @@ public enum Clustering {
             let key = merge ? "\(Int((p.lat / dLat).rounded(.down))):\(Int((p.lng / dLng).rounded(.down)))" : p.placeId
             bins[key, default: []].append(p)
         }
-        return bins.map { key, list in
+        let found = bins.map { key, list in
             let lat = list.reduce(0) { $0 + $1.lat } / Double(list.count)
             let lng = list.reduce(0) { $0 + $1.lng } / Double(list.count)
             return Cluster(id: list.count == 1 ? list[0].placeId : key, coordinate: Coordinate(lat: lat, lng: lng), places: list)
         }
-        .sorted { $0.id < $1.id }
+        .sorted { $0.places.count != $1.places.count ? $0.places.count > $1.places.count : $0.id < $1.id }
+        guard merge else { return found }
+        // 격자 경계 양쪽의 점은 화면에서 겹친다. 누르는 크기(약 44pt)보다 가까우면 큰 쪽에 합친다.
+        let nearLat = latSpan * 0.06, nearLng = lngSpan * 0.11
+        var out: [Cluster] = []
+        for c in found {
+            if let i = out.firstIndex(where: { abs($0.coordinate.lat - c.coordinate.lat) < nearLat && abs($0.coordinate.lng - c.coordinate.lng) < nearLng }) {
+                out[i] = Cluster(id: out[i].id, coordinate: out[i].coordinate, places: out[i].places + c.places)
+            } else {
+                out.append(c)
+            }
+        }
+        return out
     }
 }
