@@ -1,7 +1,7 @@
 // 가게 정보. 모바일에서는 바텀시트, 데스크톱에서는 목록 옆 패널 안에 들어간다.
 //
 // 절반 높이에서 먼저 보이는 순서: 이름과 종합 평점, 지금 영업하는지, 할 일(가 봤어요, 약속 후보),
-// 특히 많이 꼽은 점, 지도별 별점. 메뉴와 영업시간은 올려서 본다.
+// 특히 많이 꼽은 점, 지도별 평점. 메뉴와 영업시간은 올려서 본다.
 
 import { useEffect, useRef } from 'react';
 import { X, Clock, UtensilsCrossed, Tag, MapPin, Check, Plus, Sparkles, Users, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -67,7 +67,7 @@ function BusyChart({ busy }: { busy: NonNullable<PlaceDetails['busy']> }) {
   // 막대가 12개를 넘으면 시각 글자가 겹친다. 3시간마다만 적는다.
   const labelEvery = busy.v.length > 12 ? 3 : 1;
   return (
-    <Section icon={<Users className="w-4 h-4" />} title="언제 붐비나요">
+    <Section icon={<Users className="w-4 h-4" />} title="붐비는 시간대">
       {/* 막대는 눈으로 보는 용도. 같은 내용을 아래 글로도 적는다. */}
       <div aria-hidden="true" className="flex items-end gap-0.5 h-12">
         {busy.v.map((v, i) => (
@@ -277,7 +277,7 @@ export function PlaceSheet({
         {rank && <p className="m-0 mt-2 text-sm text-fg-muted">카카오맵 {rank}</p>}
 
         <div className="mt-4">
-          <ul className="m-0 p-0 list-none" aria-label="지도별 별점">
+          <ul className="m-0 p-0 list-none" aria-label="지도별 평점">
             {rows.map((row) => (
               <li key={row.brand} className="flex items-center gap-2 min-h-10 border-t border-line-subtle text-sm">
                 <BrandDot brand={row.brand} size={18} />

@@ -263,7 +263,7 @@
     e.preventDefault();
     bip = e;
     document.getElementById('install').hidden = false;
-    item('signal', 'ok', '브라우저가 설치를 허락했습니다', ((Date.now() - started) / 1000).toFixed(1) + '초 만에 신호');
+    item('signal', 'ok', '브라우저가 설치를 허용했습니다', ((Date.now() - started) / 1000).toFixed(1) + '초 만에 신호');
     decide();
   });
   window.addEventListener('appinstalled', function () {

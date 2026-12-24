@@ -17,7 +17,7 @@ interface Props {
   onDark: () => void;
   /** 설치할 수 있을 때만 준다 */
   onInstall?: () => void;
-  /** 즐겨찾기를 오래 못 받았을 때 */
+  /** 저장 목록을 오래 못 받았을 때 */
   stale: boolean;
 }
 
@@ -82,8 +82,8 @@ export function SideMenu({ onClose, onOpen, total, regions, visitCount, checkCou
         {Item(Bookmark, '저장 목록', [`${total.toLocaleString()}곳`, `가 본 곳 ${visitCount.toLocaleString()}곳`, checkCount > 0 && `확인 필요 ${checkCount}곳`].filter(Boolean).join(', '), () => onOpen('mine'))}
         <h3 className="m-0 mt-4 px-3 text-sm font-medium text-fg-muted">설정</h3>
         {Switch(ALargeSmall, '글자 크게', largeText, onLargeText)}
-        {Switch(Moon, '어두운 화면', dark, onDark)}
-        {Item(Download, '파일로 저장', stale ? '즐겨찾기를 오래 받지 못했어요' : '가 본 기록 저장, 데이터 상태', () => onOpen('data'))}
+        {Switch(Moon, '다크 모드', dark, onDark)}
+        {Item(Download, '파일로 저장', stale ? '저장 목록을 오래 받지 못했어요' : '방문 기록 저장, 데이터 상태', () => onOpen('data'))}
         {onInstall && Item(Smartphone, '앱으로 설치', '홈 화면에서 바로 열기', onInstall)}
       </div>
     </div>

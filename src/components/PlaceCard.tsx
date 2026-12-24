@@ -88,7 +88,7 @@ export function PlaceCard({
             {status.text && <>, <span className={`font-medium ${STATE_CLASS[status.state]}`}>{status.text}</span></>}
           </span>
           {!ratingsLoading && (
-            <span className="text-[0.8125rem] text-fg-muted truncate tabular-nums">{rows.length ? rows.join(', ') : '별점 없음'}</span>
+            <span className="text-[0.8125rem] text-fg-muted truncate tabular-nums">{rows.length ? rows.join(', ') : '평점 없음'}</span>
           )}
           {reason && <span className="text-sm font-bold text-fg">{reason}</span>}
         </span>

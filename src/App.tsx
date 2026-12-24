@@ -218,7 +218,7 @@ export default function App() {
   const toggleVisit = useCallback((placeId: string) => {
     const before = visits[placeId];
     toggle(placeId);
-    if (before) setSnack({ text: '가 본 기록을 지웠어요', undo: () => restore(placeId, before), key: Date.now() });
+    if (before) setSnack({ text: '방문 기록을 지웠어요', undo: () => restore(placeId, before), key: Date.now() });
   }, [visits, toggle, restore]);
   const toggleCandidate = (placeId: string) => {
     const had = candidates.ids.includes(placeId);
@@ -305,7 +305,7 @@ export default function App() {
   const filterCount = (search.minScore != null ? 1 : 0) + (search.unvisitedOnly ? 1 : 0) + (search.againOnly ? 1 : 0)
     + search.situations.length + (search.region.sido ? 1 : 0) + (discovery.discover ? 1 : 0) + (search.scope === 'all' ? 1 : 0);
   const sortLabel = search.sort === 'distance' ? '가까운 순' : search.sort === 'rating' ? '평점 높은 순' : '리뷰 많은 순';
-  const distanceFrom = search.near?.label ?? (me ? '현재 위치' : '지도 가운데');
+  const distanceFrom = search.near?.label ?? (me ? '현재 위치' : '지도 중심');
   const distanceTo = (place: Place) => search.distanceOrigin
     ? haversine(search.distanceOrigin.lat, search.distanceOrigin.lng, place.lat, place.lng) : undefined;
 
