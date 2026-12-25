@@ -18,13 +18,16 @@
 // 없어도 앱은 돈다. 앱은 이 Worker 가 없으면 발견 모드 평점과 구글 칸만 끈다.
 
 import { fetchGoogle, fetchKakao, fetchNaver } from '../shared/parse-place.mjs';
+import { take } from './quota.js';
+
+export { QuotaCounter } from './quota.js'; // wrangler.toml 의 QUOTA 바인딩이 찾는 클래스
 
 const DAY = 86400;
 const TTL = 30 * DAY; // 네이버·카카오 합성 캐시(r:). 구글 값은 여기 해당 없음.
 const GONE_TTL = 90 * DAY; // 폐업 표시. 영구로 두면 일시적 404 한 번에 영영 안 뜬다.
 
 // 배포 시점 표식. /health 가 "지금 떠 있는 게 이 코드인가" 에 답하는 유일한 근거다.
-const BUILT_AT = '2026-09-21';
+const BUILT_AT = '2026-12-25';
 
 const IDS_MAX = 60; // 한 요청에 물을 수 있는 구글 place ID 수
 const KV_CONCURRENCY = 20; // 동시에 여는 KV 읽기 수
@@ -34,10 +37,10 @@ const NUM_ID_RE = /^\d{1,20}$/;
 
 /**
  * IP 마다 분당 상한(Workers Rate Limiting 바인딩, 데이터센터별 셈).
- * Origin 헤더는 curl 로 얼마든지 꾸밀 수 있어서, 그것만으로는 하루 몫(네이버·카카오 500 · 구글 33)을
+ * Origin 헤더는 curl 로 얼마든지 꾸밀 수 있어서, 그것만으로는 하루 몫(네이버·카카오 500 · 구글 32)을
  * 한 사람이 다 태우는 걸 못 막는다. 바인딩이 없는 환경(로컬)에서는 그냥 통과.
  * ⚠ 2026-10-26 실측: 한국에서 1분에 200번 보내도 429 0 — 셈이 느슨하게 맞춰져 느린 반복은 못 잡는다.
- *   큰 폭주를 늦추는 완충일 뿐, 진짜 상한은 overQuota 의 하루 몫과 구글 콘솔 할당량이다.
+ *   큰 폭주를 늦추는 완충일 뿐, 진짜 상한은 하루 몫(quota.js)과 구글 콘솔 할당량이다.
  */
 async function overRate(limiter, request) {
   if (!limiter) return false;
@@ -76,60 +79,46 @@ async function mapLimit(items, limit, fn) {
 // 구글 값을 KV 에 쓰는 한 곳. 값 안에도 at 을 넣고 metadata 에도 넣는다 —
 // 값의 at 은 화면이 "언제 받은 값인지" 적을 때 쓰고,
 // metadata 의 at 은 scheduled 가 값을 읽지 않고 "오래된 것" 을 고를 때 쓴다(list 는 공짜로 준다).
-function putGoogle(env, gid, value) {
+async function putGoogle(env, gid, value) {
   const at = new Date().toISOString();
   const gone = Boolean(value.gone);
-  return env.RATINGS.put(`g:${gid}`, JSON.stringify({ ...value, at }), {
-    metadata: { at, ...(gone ? { gone: true } : {}) },
-    ...(gone ? { expirationTtl: GONE_TTL } : {}),
-  });
+  try {
+    await env.RATINGS.put(`g:${gid}`, JSON.stringify({ ...value, at }), {
+      metadata: { at, ...(gone ? { gone: true } : {}) },
+      ...(gone ? { expirationTtl: GONE_TTL } : {}),
+    });
+  } catch (e) {
+    _googlePutFailedAt = Date.now(); // 저장이 안 되면 받아도 남지 않는다 — overQuota 가 한동안 구글을 쉰다
+    throw e;
+  }
+  keepGoogle(gid, { ...value, at }); // KV 가 잠시 옛 값을 돌려줘도 새 값을 쓴다
 }
 
 /**
- * 하루 호출 수를 센다. 넘으면 그 소스만 건너뛴다 — 앱 전체를 죽이지 않는다.
+ * 하루 호출 몫을 쓴다. 넘으면 true — 그 소스만 건너뛰고 앱 전체를 죽이지 않는다.
+ * 셈은 Durable Object 한곳(quota.js)에서 한다. 동시에 몰려도 몫을 넘지 않는다.
  *
- * ⚠ 이건 정확한 상한이 아니다. KV 는 read-modify-write 가 원자적이지 않고 읽기 일관성도
- * 최대 60초 지연되므로, 동시에 N건이 들어오면 N건이 함께 통과할 수 있다.
- * 먼저 올리고 나중에 검사해 낙관적 누락만 줄인다.
+ * 구글은 돈이 드므로 셀 수 없으면 부르지 않는다. 네이버·카카오는 이어 간다.
  *
- * **요금의 진짜 상한은 Google Cloud 콘솔의 API 일일 할당량(Quotas)에서 걸어야 한다.**
- * 여기 값은 그 앞의 완충일 뿐이다. docs/keys.html 3단계 참고.
+ * **요금의 진짜 상한은 Google Cloud 콘솔의 API 일일 할당량(Quotas)에도 걸어야 한다.**
+ * 여기 값은 그 앞의 완충이다. docs/keys.html 3단계 참고.
  */
-// isolate 안 카운터. 요청마다 KV 에 쓰지 않기 위한 완충이다.
-//   key → { base, baseAt, local, flushed }
-const _quotaMem = new Map();
-const QUOTA_FLUSH_EVERY = 10;   // 이만큼 쌓여야 KV 에 한 번 쓴다
-const QUOTA_BASE_TTL = 60_000;  // 베이스(KV 값)를 다시 읽는 주기
+let _googlePutFailedAt = -Infinity;
+const PUT_FAIL_PAUSE = 3600_000;
 
 async function overQuota(env, key, limit) {
-  if (!limit) return false;
-  const day = new Date().toISOString().slice(0, 10);
-  const k = `quota:${key}:${day}`;
-  const now = Date.now();
-
-  let st = _quotaMem.get(k);
-  if (!st || now - st.baseAt > QUOTA_BASE_TTL) {
-    // 베이스는 KV 에서 읽는다(읽기 무료 한도가 쓰기보다 100배 넉넉하다).
-    const base = Number((await env.RATINGS.get(k)) ?? 0);
-    st = { base, baseAt: now, local: st?.local ?? 0, flushed: st?.flushed ?? 0 };
-    _quotaMem.set(k, st);
-  }
-  st.local += 1;
-  const used = st.base + st.local;
-
-  // 10건마다, 그리고 한도에 닿는 순간에는 반드시 한 번 써 둔다.
-  // 종전에는 호출마다 put 이라 무료 한도(1,000 put/일)를 캐시 미스 250건이면 태웠다.
-  if (st.local - st.flushed >= QUOTA_FLUSH_EVERY || used === limit) {
-    st.flushed = st.local;
-    try { await env.RATINGS.put(k, String(used), { expirationTtl: 2 * DAY }); } catch (_) { /* 한도 초과 등 */ }
-  }
-  return used >= limit;
+  const paid = key === 'google';
+  if (!(limit > 0)) return paid;
+  if (paid && Date.now() - _googlePutFailedAt < PUT_FAIL_PAUSE) return true;
+  return !(await take(env, key, limit, { failClosed: paid }));
 }
 
 const googleLimit = (env) => Number(env.DAILY_GOOGLE_LIMIT ?? 30);
 
 async function collect(env, { n, k, g }) {
   const out = {};
+  const gone = new Set(); // 「없는 가게」라고 답한 소스
+  let outside = false; // 바깥에서 새로 받은 게 있나. 저장된 값을 되돌려준 것뿐이면 KV 에 다시 쓸 이유가 없다
   const jobs = [];
 
   if (n) {
@@ -137,7 +126,8 @@ async function collect(env, { n, k, g }) {
       (async () => {
         if (await overQuota(env, 'naver', Number(env.DAILY_NAVER_LIMIT ?? 500))) return;
         const r = await fetchNaver(n).catch(() => null);
-        if (r && !r.gone && !r.parseError) out.naver = r;
+        if (r?.gone) gone.add('naver');
+        else if (r && !r.parseError) { out.naver = r; outside = true; }
       })(),
     );
   }
@@ -146,7 +136,8 @@ async function collect(env, { n, k, g }) {
       (async () => {
         if (await overQuota(env, 'kakao', Number(env.DAILY_KAKAO_LIMIT ?? 500))) return;
         const r = await fetchKakao(k).catch(() => null);
-        if (r && !r.gone) out.kakao = r;
+        if (r?.gone) gone.add('kakao');
+        else if (r) { out.kakao = r; outside = true; }
       })(),
     );
   }
@@ -156,9 +147,10 @@ async function collect(env, { n, k, g }) {
         // 이미 받아 둔 값이 있으면 API 를 안 부른다. 채우는 건 scripts/google-fill.mjs 의
         // 시드와 아래 scheduled 의 롤링 갱신이 한다. 이 키에는 TTL 이 없다 — 있으면
         // 한 달마다 3,613건을 다시 받아야 하고 그게 곧 요금이다.
-        const seeded = await env.RATINGS.get(`g:${g}`, 'json');
+        let seeded;
+        try { seeded = await env.RATINGS.get(`g:${g}`, 'json'); } catch { return; } // 받아 둔 값이 있는지 모르면 부르지 않는다
         if (seeded && !seeded.gone) { out.google = seeded; return; }
-        if (seeded?.gone) return; // 사라진 장소. 90일 동안 다시 묻지 않는다.
+        if (seeded?.gone) { gone.add('google'); return; } // 사라진 장소. 90일 동안 다시 묻지 않는다.
 
         // 채워지지 않은 곳(새로 늘어난 가게 등)만 그때그때 받는다.
         // 온디맨드와 롤링 갱신이 같은 카운터를 나눠 쓴다.
@@ -166,16 +158,54 @@ async function collect(env, { n, k, g }) {
         const r = await fetchGoogle(g, env.GOOGLE_PLACES_KEY).catch(() => null);
         if (!r) return;
         // 폐업도 기록한다. 안 남기면 죽은 장소 하나에 매 방문마다 돈이 나간다.
-        if (r.gone) { await putGoogle(env, g, { gone: true }); return; }
+        if (r.gone) { gone.add('google'); await putGoogle(env, g, { gone: true }).catch(() => {}); return; }
         out.google = r;
-        await putGoogle(env, g, r);
+        outside = true;
+        await putGoogle(env, g, r).catch(() => {}); // 저장이 안 돼도 받은 값은 보여 준다
       })(),
     );
   }
 
   await Promise.all(jobs);
-  return out;
+  return { out, outside, gone };
 }
+
+// 구글 값을 isolate 메모리에 잠깐 들고 있는다. 목록을 다시 열거나 정렬할 때 KV 를 또 읽지 않는다.
+const _googleMem = new Map(); // gid → { v, until }
+const GOOGLE_MEM_MS = 600_000;
+const GOOGLE_MEM_MAX = 6000;
+function keepGoogle(gid, v) {
+  if (_googleMem.size >= GOOGLE_MEM_MAX) _googleMem.clear();
+  _googleMem.set(gid, { v, until: Date.now() + GOOGLE_MEM_MS });
+}
+// 하루 읽기 몫에서 한 요청이 적어도 이만큼 쓴 것으로 친다. 하나씩 나눠 물어 셈 자체를 늘리는 일을 막는다.
+const READ_MIN = 20;
+
+/** 있는 값만 담아 준다. KV 읽기는 하루 몫(DAILY_KV_READS) 안에서만 한다. */
+async function readGoogle(env, ids) {
+  const now = Date.now();
+  const found = new Map();
+  const need = [];
+  for (const id of ids) {
+    const m = _googleMem.get(id);
+    if (m && m.until > now) found.set(id, m.v);
+    else need.push(id);
+  }
+  if (!need.length) return found;
+  const limit = Number(env.DAILY_KV_READS ?? 30000);
+  if (!(await take(env, 'kvread', limit, { count: Math.max(need.length, READ_MIN) }))) return found;
+
+  await mapLimit(need, KV_CONCURRENCY, async (id) => {
+    const v = await env.RATINGS.get(`g:${id}`, 'json').catch(() => null);
+    if (!v) return;
+    found.set(id, v);
+    keepGoogle(id, v);
+  });
+  return found;
+}
+
+// 뒤에서 새로 받는 중인 구글 ID. 같은 가게를 동시에 두 번 받지 않는다.
+const _refreshing = new Set();
 
 // GET /google?ids=a,b,c — 미리 받아 둔 구글 값을 있는 것만 돌려준다.
 // 프런트가 보내는 건 places.json 의 googlePlaceId 다. 워커는 네이버↔구글 매핑을 모른다.
@@ -186,16 +216,13 @@ async function googleByIds(env, url, cors, ctx) {
   if (!raw.every((id) => ID_RE.test(id))) return json({ error: 'bad ids' }, 400, cors);
 
   const ids = [...new Set(raw)];
-  const pairs = await mapLimit(ids, KV_CONCURRENCY, async (id) => [
-    id,
-    await env.RATINGS.get(`g:${id}`, 'json'),
-  ]);
+  const found = await readGoogle(env, ids);
 
   const out = {};
   const stale = [];
   const cutoff = Date.now() - Number(env.REFRESH_AFTER_DAYS ?? 30) * 86400 * 1000;
-  for (const [id, v] of pairs) {
-    if (!v || v.gone) continue; // 없는 것은 키를 빼고 준다
+  for (const [id, v] of found) {
+    if (v.gone) continue; // 없는 것은 키를 빼고 준다
     out[id] = v;
     // 낡은 값은 이번 응답에는 그대로 쓰고(화면이 멈추면 안 된다), 뒤에서 조용히 새로 받는다.
     if (!v.at || Date.parse(v.at) < cutoff) stale.push(id);
@@ -208,8 +235,10 @@ async function googleByIds(env, url, cors, ctx) {
   // "사람이 실제로 본 순간" 에 붙였다 — 오히려 이쪽이 낫다. 아무도 안 보는 가게를 갱신하는 데
   // 무료 한도를 쓰지 않고, 보는 가게는 보는 순간 한 번 낡은 채로 보인 뒤 다음부터 새 값이 된다.
   // 한 번에 몇 건만 집는다. 목록 한 장(40건)이 전부 낡았다고 40건을 한꺼번에 태우지 않는다.
-  if (ctx && stale.length && env.GOOGLE_PLACES_KEY) {
-    ctx.waitUntil(refreshSome(env, stale.slice(0, Number(env.VIEW_REFRESH_MAX ?? 5))));
+  const pick = stale.filter((id) => !_refreshing.has(id)).slice(0, Number(env.VIEW_REFRESH_MAX ?? 5));
+  if (ctx && pick.length && env.GOOGLE_PLACES_KEY) {
+    for (const id of pick) _refreshing.add(id);
+    ctx.waitUntil(refreshSome(env, pick).finally(() => { for (const id of pick) _refreshing.delete(id); }));
   }
 
   return json(out, 200, {
@@ -246,6 +275,7 @@ export default {
       return json(
         {
           ok: true,
+          counter: Boolean(env.QUOTA), // 하루 몫을 세는 곳이 붙었는지. 없으면 구글을 부르지 않는다.
           google: Boolean(env.GOOGLE_PLACES_KEY), // 키가 붙었는지만. 값은 절대 안 준다.
           routes: ['/', '/google', '/health'],
           builtAt: BUILT_AT,
@@ -268,13 +298,19 @@ export default {
     if (!q.n && !q.k && !q.g) return json({ error: 'empty' }, 400, cors);
 
     const cacheKey = `r:${q.n}|${q.k}|${q.g}`;
-    // 캐시는 두 층이다. KV 는 완성된 결과만(전역·30일), 엣지 Cache API 는 부분 결과까지(1시간).
-    // 종전에는 부분 결과도 KV 에 썼고, 그 put 이 무료 한도(1,000/일)를 가장 빨리 태웠다.
-    // Cache API 는 put 이 한도에 안 걸린다 — 대신 PoP 별이라 적중률이 낮고, 그래서 2층이다.
+    // 캐시는 세 층이다. KV 는 새로 받은 완성 결과만(전역·30일, 하루 DAILY_KV_WRITES 건),
+    // isolate 메모리와 엣지 Cache API 는 부분 결과와 「없는 가게」까지(1시간).
+    // KV put 은 무료 한도가 하루 1,000번이라 아껴 쓴다. 나머지 둘은 한도에 안 걸리지만
+    // 메모리는 isolate 마다 따로고, Cache API 는 workers.dev 주소에서 듣지 않을 수 있다.
     const edge = caches.default;
     const edgeKey = new Request(`https://matpin-cache/${encodeURIComponent(cacheKey)}`);
 
-    const hit = await env.RATINGS.get(cacheKey, 'json');
+    const mem = memoGet(cacheKey);
+    if (mem) return json(mem, 200, { ...cors, 'x-cache': 'mem', 'cache-control': 'public, max-age=3600' });
+
+    // 구글만 물었으면 g: 가 곧 저장본이다. r: 로 한 벌 더 읽고 쓰지 않는다.
+    const useKv = Boolean(q.n || q.k);
+    const hit = useKv ? await env.RATINGS.get(cacheKey, 'json').catch(() => null) : null;
     if (hit) return json(hit, 200, { ...cors, 'x-cache': 'hit', 'cache-control': 'public, max-age=3600' });
 
     const edgeHit = await edge.match(edgeKey).catch(() => null);
@@ -285,21 +321,24 @@ export default {
 
     // 캐시에 없을 때만 바깥을 부른다 — 상한도 여기서만 센다(캐시 적중은 몫을 안 쓴다).
     if (await overRate(env.MISS_LIMIT, request)) return json({ error: 'rate' }, 429, cors);
-    const out = await collect(env, q);
+    const { out, outside, gone } = await collect(env, q);
 
     // 요청한 소스가 전부 채워졌을 때만 30 일을 준다.
     // 구글 일일 한도가 소진된 뒤의 응답은 {naver, kakao} 뿐인데, 이걸 30 일 캐시하면
     // 그 가게의 구글 평점이 한 달 내내 비어 있게 된다. 부분 결과는 한 시간만 둔다.
     const wanted = [q.n && 'naver', q.k && 'kakao', q.g && env.GOOGLE_PLACES_KEY && 'google'].filter(Boolean);
     const complete = wanted.length > 0 && wanted.every((k) => out[k]);
-    if (Object.keys(out).length) {
+    // 물은 곳이 모두 「없는 가게」라고 답했으면 그것도 잠깐 기억한다. 같은 번호를 되풀이해 몫을 쓰지 않는다.
+    const allGone = wanted.length > 0 && wanted.every((k) => gone.has(k));
+    if (Object.keys(out).length || allGone) {
+      memoSet(cacheKey, out);
       const body = JSON.stringify(out);
       const ttl = complete ? TTL : 3600;
       // 부분 결과는 엣지에만 둔다 — 한 시간 뒤 어차피 다시 받아야 하는 값에 KV 쓰기를 쓰지 않는다.
       ctx.waitUntil(edge.put(edgeKey, new Response(body, {
         headers: { 'content-type': 'application/json', 'cache-control': `max-age=${ttl}` },
       })).catch(() => {}));
-      if (complete) ctx.waitUntil(env.RATINGS.put(cacheKey, body, { expirationTtl: TTL }));
+      if (complete && outside && useKv) ctx.waitUntil(saveResult(env, cacheKey, body));
     }
     return json(out, 200, { ...cors, 'x-cache': 'miss', 'cache-control': 'public, max-age=3600' });
   },
@@ -318,6 +357,30 @@ export default {
     ctx.waitUntil(refreshOldest(env));
   },
 };
+
+/** 새로 받은 완성 결과를 KV 에 남긴다. 하루 쓰기 몫을 넘었거나 실패하면 메모리 보관으로 충분하다. */
+async function saveResult(env, key, body) {
+  try {
+    if (await take(env, 'kvwrite', Number(env.DAILY_KV_WRITES ?? 100))) {
+      await env.RATINGS.put(key, body, { expirationTtl: TTL });
+    }
+  } catch (_) { /* 한도 초과 등 */ }
+}
+
+// isolate 메모리의 결과 보관(1시간). 오래 넣어 둔 것부터 버린다.
+const _memo = new Map(); // cacheKey → { v, until }
+const MEMO_MAX = 500;
+
+function memoGet(key) {
+  const m = _memo.get(key);
+  return m && m.until > Date.now() ? m.v : null;
+}
+
+function memoSet(key, v) {
+  _memo.delete(key);
+  if (_memo.size >= MEMO_MAX) _memo.delete(_memo.keys().next().value);
+  _memo.set(key, { v, until: Date.now() + 3600_000 });
+}
 
 /** 지정한 구글 place ID 들을 다시 받아 덮어쓴다. 하루 한도 안에서만. */
 async function refreshSome(env, gids) {

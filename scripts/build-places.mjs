@@ -21,6 +21,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { cleanText } from './lib/places-io.mjs';
 import { parseRegion } from './lib/region.mjs';
 import { readPlaces, readJson, writeJson, args } from './lib/places-io.mjs';
 
@@ -98,6 +99,9 @@ if (FROM_EXISTING) {
   }
 }
 
+// 이름은 리포트와 커밋 글에도 들어간다. 여기서 한 줄로 맞춘다(옛 raw 와 기존 값 포함).
+for (const b of base) b.name = cleanText(b.name);
+
 console.log(`입력 ${rawFile} — 장소 ${base.length}건${droppedNonPlace ? ` (장소 아님 ${droppedNonPlace}건 제외)` : ''}`);
 console.log(`기존 ${existing.length}건`);
 
@@ -132,7 +136,7 @@ for (const b of base) {
     name: b.name.trim(),
     category: b.folder,
     folder: b.folder,
-    mcidName: e.category ?? prev?.mcidName ?? b.mcidRaw ?? '',
+    mcidName: cleanText(e.category ?? prev?.mcidName ?? b.mcidRaw ?? ''),
     lat: round7(b.py),
     lng: round7(b.px),
     address,
@@ -251,7 +255,7 @@ const out = final.map((p) => {
   if (p.matchConfidence) o.matchConfidence = p.matchConfidence;
   if (p.closed) o.closed = true;
   if (p.infoChanged) o.infoChanged = true;
-  if (p.savedAt) o.savedAt = p.savedAt;
+  if (p.savedAt) o.savedAt = p.savedAt.slice(0, 10); // 공개 파일에는 날짜까지만 싣는다
   return o;
 });
 

@@ -18,7 +18,7 @@ npm run dev        # http://localhost:5173/
 ```
 
 ```bash
-npm run test       # 규칙 검사 + Vitest(필터·지도상태·URL·방문기록·UI)
+npm run test       # 규칙 검사 + 평점 Worker 몫 검사 + Vitest(필터·지도상태·URL·방문기록·UI)
 npm run test:watch # 프런트 테스트 감시
 npm run typecheck
 npm run build
@@ -102,6 +102,7 @@ node scripts/build-places.mjs --from-existing   # 새 수집 없이 필드만 �
 
 카카오 지도는 콘솔에 등록한 도메인에서만 뜬다. 새 주소를 바꾸면 `/setup.html` 로 먼저 확인한다.
 설치가 안 되는 기기는 `/install.html` 이 원인을 보여 준다.
+화면의 스크립트는 파일(`install.js`, `setup.js`)로만 둔다. HTML 안에 적으면 `_headers` 의 차단 설정에 막힌다(`scripts/csp-check.mjs` 가 빌드에서 본다).
 
 ### 온디맨드 평점 Worker
 
@@ -150,6 +151,9 @@ Places API 에서 캐시를 허용한 건 위경도뿐이다.
 3. **갱신.** 값에 TTL은 없다(영구 보관). `/google?ids=`가 30일보다 낡은 값을 돌려줄 때,
    사용자가 기다리지 않도록 기존 값을 먼저 응답하고 그중 최대 `VIEW_REFRESH_MAX`건을 뒤에서 갱신한다.
    온디맨드 조회와 갱신은 `DAILY_GOOGLE_LIMIT` 하나를 나눠 써 월 1,000건 안으로 제한한다.
+   하루 몫은 Durable Object 한 곳(`worker/quota.js`)이 세고, 셀 수 없으면 구글을 부르지 않는다
+   (저장된 값은 계속 보이고 네이버·카카오도 이어진다). `/health` 의 `counter` 가 `true` 면 셈이 붙은 배포본이다.
+   KV 읽기(`DAILY_KV_READS`)와 결과 보관(`DAILY_KV_WRITES`)도 하루 몫 안에서만 한다.
    Cloudflare 무료 계정의 Cron Trigger 5개 한도가 차 있어 예약 크론은 **현재 비활성**이다.
    `worker/index.js`의 `scheduled` 핸들러는 한도가 생길 때 다시 켤 수 있도록 보존한다.
 
