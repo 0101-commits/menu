@@ -12,10 +12,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# 쓰기 권한은 쓰는 작업(deploy)에만 준다.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # 배포가 겹치면 나중 것만 살린다. 진행 중인 것을 죽이지는 않는다.
 concurrency:
@@ -23,15 +22,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 레포 Secrets 에 CLOUDFLARE_API_TOKEN(계정 › Cloudflare Pages › 편집 권한)이 있어야 올라간다.
-  # 토큰이 없으면 시험·빌드까지만 하고 경고를 남긴다 — 그동안은 로컬에서
-  # `npm run build && npx wrangler pages deploy dist --project-name matpin --branch main` 로 올린다.
+  # 시험하고 빌드한다. 외부 설치 파일이 도는 곳이라 배포 키를 두지 않는다. 결과(dist)만 다음 작업에 넘긴다.
   app:
     runs-on: ubuntu-latest
-    env:
-      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -55,6 +52,32 @@ jobs:
           VITE_RATINGS_API: ${{ vars.VITE_RATINGS_API }}
           VITE_GOOGLE_RATINGS: ${{ vars.VITE_GOOGLE_RATINGS }}
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 3
+
+  # 레포 Secrets 에 CLOUDFLARE_API_TOKEN(계정 › Cloudflare Pages › 편집 권한)이 있어야 올라간다.
+  # 토큰이 없으면 시험·빌드까지만 하고 경고를 남긴다 — 그동안은 로컬에서
+  # `npm run build && npx wrangler pages deploy dist --project-name matpin --branch main` 로 올린다.
+  app-publish:
+    needs: app
+    runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          check-latest: true
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist
+
       - name: Cloudflare Pages 로 올리기
         if: env.HAS_TOKEN == 'true'
         run: npx --yes wrangler@4.153.0 pages deploy dist --project-name matpin --branch main --commit-hash "$GITHUB_SHA"
@@ -70,8 +93,13 @@ jobs:
   # 옛 주소: 넘김 페이지만 올린다. 없는 경로(옛 setup.html·깊은 링크)도 같은 자리로 넘기도록 404.html 로도 둔다.
   old-address:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read # configure-pages 가 사이트 설정을 읽는다
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: 넘김 페이지 묶기
         run: |
@@ -88,6 +116,9 @@ jobs:
   deploy:
     needs: old-address
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

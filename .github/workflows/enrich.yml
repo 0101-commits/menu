@@ -90,8 +90,6 @@ jobs:
           check-latest: true
           cache: npm
 
-      - run: npm ci
-
       # raw/ 는 커밋되지 않는다. 실행 간에 이어 붙이지 않으면 중간에 실패했을 때
       # 다음 실행이 처음부터 다시 조회한다 — 구글은 그게 곧 요금이다.
       - name: 진행분 복원
@@ -143,6 +141,9 @@ jobs:
 
       - name: 데이터 메타데이터 생성
         run: npm run build:meta
+
+      # 외부 설치 파일은 키를 쓰는 단계가 모두 끝난 뒤에 받는다. 위 스크립트는 node 기본 기능만 쓴다.
+      - run: npm ci
 
       - name: 규칙 검사
         run: npm run test

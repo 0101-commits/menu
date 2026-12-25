@@ -57,7 +57,7 @@ export default defineConfig({
         // 설치 점검 페이지는 늘 네트워크에서 새로 받는다. 서비스워커가 묵은 판을 쥐고 있는지 보려는
         // 페이지가 그 서비스워커 캐시에서 나오면 점검이 안 된다.
         // Cloudflare Pages 는 .html 을 떼어 /install 로 308 을 주므로 두 꼴을 다 비켜 간다.
-        globIgnores: ['**/install.html'],
+        globIgnores: ['**/install.html', '**/install.js'],
         navigateFallback: `${base}index.html`,
         navigateFallbackDenylist: [/\/install(\.html)?(\?|$)/],
         runtimeCaching: [
