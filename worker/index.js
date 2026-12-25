@@ -27,7 +27,7 @@ const TTL = 30 * DAY; // 네이버·카카오 합성 캐시(r:). 구글 값은 �
 const GONE_TTL = 90 * DAY; // 폐업 표시. 영구로 두면 일시적 404 한 번에 영영 안 뜬다.
 
 // 배포 시점 표식. /health 가 "지금 떠 있는 게 이 코드인가" 에 답하는 유일한 근거다.
-const BUILT_AT = '2026-09-21';
+const BUILT_AT = '2026-12-25';
 
 const IDS_MAX = 60; // 한 요청에 물을 수 있는 구글 place ID 수
 const KV_CONCURRENCY = 20; // 동시에 여는 KV 읽기 수
