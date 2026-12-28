@@ -362,7 +362,7 @@ export default function App() {
       details={data.details[map.detailPlace.placeId]}
       means={data.means}
       googleEnabled={GOOGLE_ENABLED}
-      distanceKm={distanceTo(map.detailPlace)}
+      distanceKm={search.origin ? distanceTo(map.detailPlace) : undefined}
       highlight={highlightOf(data.ratings[map.detailPlace.placeId], rates)}
       candidate={candidates.ids.includes(map.detailPlace.placeId)}
       onToggleCandidate={toggleCandidate}
@@ -455,7 +455,7 @@ export default function App() {
               </div>
               {(layout.desktop || layout.snap !== 'peek') && (
                 <p className="m-0 -mt-1 pb-1 text-sm text-fg-muted">
-                  {spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한' : '이 지도의'} {listed.length.toLocaleString()}곳, 거리는 {distanceFrom}에서 잰 값
+                  {openList.open != null && `${spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한' : '이 지도의'} ${listed.length.toLocaleString()}곳, `}거리는 {distanceFrom}에서 잰 값
                 </p>
               )}
             </header>

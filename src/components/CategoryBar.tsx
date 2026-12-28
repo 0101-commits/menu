@@ -60,7 +60,7 @@ export function CategoryBar({ selected, onChange, openOnly, onOpenOnlyChange, fl
     <div ref={root} className="px-3">
       <div role="group" aria-label="빠른 조건" className="grid grid-cols-5 bg-surface rounded-2xl shadow-[var(--matpin-shadow)]">
         <button type="button" onClick={() => onChange([])} aria-pressed={!selected.length} className={cell(!selected.length)}>전체</button>
-        {ALL_GROUPS.filter((group) => QUICK.includes(group.key)).map((group) => (
+        {QUICK.flatMap((key) => ALL_GROUPS.find((group) => group.key === key) ?? []).map((group) => (
           <button key={group.key} type="button" onClick={() => toggle(group.key)} aria-pressed={selected.includes(group.key)} className={cell(selected.includes(group.key))}>
             {group.label}
           </button>

@@ -13,4 +13,4 @@ export const chip = (on: boolean) =>
 
 export const FIELD = `min-h-12 w-full min-w-0 rounded-xl px-3 bg-surface-fill text-fg text-base border border-transparent ${FOCUS}`;
 
-export const TEXT_BUTTON = `min-h-11 px-2 rounded-lg text-sm font-semibold text-fg-muted hover:text-fg ${FOCUS}`;
+export const TEXT_BUTTON = `min-h-11 min-w-11 px-2 rounded-lg text-sm font-semibold text-fg-muted hover:text-fg ${FOCUS}`;
