@@ -3,12 +3,13 @@
 # ⚠ 이 워커를 고쳤으면 **손으로 배포해야 한다.** CI 는 워커를 배포하지 않는다
 #   (레포에 CLOUDFLARE_API_TOKEN 이 없다 — 실행될 수 없는 워크플로는 부채라 만들지 않았다).
 #
-#   cd worker && npx wrangler deploy
+#   npm run worker:deploy      (레포 맨 위에서. scripts/deploy-worker.mjs)
+#   그냥 `wrangler deploy` 하면 배포본 표식(DEPLOY_SHA·DEPLOY_AT)이 비어 /health 로 배포본을 가리지 못한다.
 #
 #   배포 확인:
-#     curl -H "Origin: https://0101-commits.github.io" https://<배포주소>/health
-#     → {"ok":true,"google":true,"routes":["/","/google","/health"],"builtAt":"..."}
-#     builtAt 이 index.js 의 BUILT_AT 과 다르면 옛 배포본이 떠 있는 것이다.
+#     curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
+#     → {"ok":true,"google":true,"routes":["/","/google","/health"],"builtAt":"2026-12-12","commit":"abc1234",...}
+#     commit 이 `git rev-parse --short HEAD` 와 다르거나 비어 있으면 옛 배포본이 떠 있는 것이다.
 #     (Origin 헤더 없이 부르면 403 이다 — 다른 라우트와 같은 규칙이다.)
 #
 # 처음 세팅
@@ -17,7 +18,7 @@
 #      출력된 id 를 아래 kv_namespaces 의 id 에 넣는다.
 #   2) 구글 키(선택)    npx wrangler secret put GOOGLE_PLACES_KEY
 #      넣지 않으면 구글 칸만 꺼지고 네이버·카카오는 그대로 된다. cron 도 조용히 쉰다.
-#   3) 배포             npx wrangler deploy
+#   3) 배포             npm run worker:deploy
 #   4) 앱에 연결        레포 Settings > Secrets and variables > Actions > Variables 에
 #                       VITE_RATINGS_API = https://<배포주소>/
 #                       구글까지 쓰면 VITE_GOOGLE_RATINGS = 1

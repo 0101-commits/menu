@@ -18,13 +18,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readPlaces } from './lib/places-io.mjs';
+import { normalizeAddress } from './lib/sido.mjs';
 
 const RAW_DIR = 'raw';
 const DELAY_MS = 1500; // 차단을 피하는 게 속도보다 중요하다
 const MAX_RETRY = 4;
 const ONLY_NEW = process.argv.includes('--only-new');
-
-const SIDO_HEAD = /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)/;
 
 function latest(re) {
   const f = fs.readdirSync(RAW_DIR).filter((n) => re.test(n)).sort();
@@ -76,7 +75,8 @@ async function fetchDetail(sid) {
   const category = (html.match(/"category":"([^"]+)"/) ?? [])[1] ?? null;
 
   // 지번이 시/도로 시작하지 않으면 파싱이 어긋난 것이다. 조용히 쓰지 않는다.
-  if (jibun && !SIDO_HEAD.test(jibun)) return { parseError: jibun, road, category };
+  // 판정은 build-places 와 같은 표(scripts/lib/sido.mjs)로 한다 — 여기만 통과하고 거기서 버려지는 주소가 없게.
+  if (jibun && !normalizeAddress(jibun)) return { parseError: jibun, road, category };
   return { jibun, road, category };
 }
 

@@ -6,6 +6,7 @@
 // 상세 조회도 Worker를 통한다. Worker 주소가 없으면 이 두 기능만 조용히 꺼진다.
 
 import type { GoogleRating, Ratings } from '../types';
+import { formatMonthDay } from './meta';
 
 export const RATINGS_API: string | undefined = import.meta.env.VITE_RATINGS_API || undefined;
 
@@ -94,8 +95,34 @@ export interface WorkerHealth {
   ok: boolean;
   google: boolean;
   routes: string[];
+  /** 배포한 날짜(배포 스크립트가 넣는다). 평점 기준일이 아니므로 화면에 날짜로 보이지 않는다. */
   builtAt: string;
+  /** 배포한 git 커밋(짧은 형식). 비어 있으면 배포 스크립트를 거치지 않은 배포다. */
   commit: string;
+  /** 구글 호출이 마지막으로 성공한 시각(ISO). 기록이 없거나 옛 Worker 면 비어 있다. */
+  googleOkAt?: string;
+  /** 구글 호출이 마지막으로 실패한 시각(ISO). */
+  googleErrAt?: string;
+  /** 마지막 실패의 짧은 사유(`HTTP 403` 꼴). 키 값은 들어 있지 않다. */
+  googleError?: string;
+}
+
+/**
+ * 구글 칸의 상태 한 줄. 키가 「있다」만으로 「사용 가능」이라 하지 않는다 — 키가 거절돼(403) 갱신이
+ * 0건이어도 화면이 「사용 가능」이라고만 해서 몇 달 동안 아무도 몰랐다(2026-12).
+ */
+export function googleStatus(health: WorkerHealth): { ok: boolean; text: string } {
+  if (!health.google) return { ok: false, text: '구글 설정 안 됨' };
+  const okAt = Date.parse(health.googleOkAt ?? '');
+  const errAt = Date.parse(health.googleErrAt ?? '');
+  const hasOk = Number.isFinite(okAt);
+  if (Number.isFinite(errAt) && (!hasOk || errAt > okAt)) {
+    return {
+      ok: false,
+      text: `구글 평점 갱신 실패 중, ${hasOk ? `마지막 성공 ${formatMonthDay(health.googleOkAt!)}` : '성공 기록 없음'}`,
+    };
+  }
+  return { ok: true, text: hasOk ? `구글 사용 가능, 마지막 갱신 ${formatMonthDay(health.googleOkAt!)}` : '구글 사용 가능' };
 }
 
 /** Worker 배포본 상태. 키 값이나 평점 데이터는 받지 않는다. */

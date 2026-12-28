@@ -200,15 +200,23 @@ GET https://m.place.naver.com/restaurant/{sid}/home
 ## 운영: 주간 동기화 실패 진단
 
 `.github/workflows/sync-myplace.yml`은 실패한 단계와 진단을 `sync-failure` 이슈 하나에 누적하고,
-다음 성공 실행에서 해당 이슈를 자동으로 닫는다.
+다음 성공 실행에서 해당 이슈를 자동으로 닫는다. 한 실행에서 실패한 단계는 전부 적는다(커밋·배포 깨우기 포함).
+단계 이름·진단과 수집 실패 사유(로그 표식: `LOGIN_REQUIRED` · 한도 · JS 예외 = 코드 오류)는
+`scripts/lib/ci-report.mjs` 한 곳에서 정한다. 워크플로에 id 가 있는 단계를 새로 넣으면 그 파일의
+`SYNC_STAGES` 에도 넣는다(`npm run test:rules` 가 둘을 맞춰 본다).
+
+즐겨찾기 수집이 실패해도 매칭·평점은 기존 `places.json` 으로 계속 돌고 데이터를 올린다. 실행은 끝에서
+「수집 실패 알리기」가 실패로 되돌려 이슈가 열린다 — 쿠키가 만료된 동안 평점 갱신까지 멈추지 않게 하려는 것이다.
 
 | 실패 단계 | 먼저 확인할 것 |
 |---|---|
-| 즐겨찾기 수집 | 로그의 `LOGIN_REQUIRED`; `NAVER_COOKIE` 만료 또는 Actions 러너 IP 무효 |
+| 즐겨찾기 수집 | 로그의 `LOGIN_REQUIRED`; `NAVER_COOKIE` 만료 또는 Actions 러너 IP 무효. 「코드 오류」면 쿠키가 아니라 스크립트를 고친다 |
 | 신규 장소 보강 | `public/data/places.json` 존재, 네이버 플레이스 응답/레이트리밋 |
 | 외부 ID 매칭 | `KAKAO_REST_KEY`, 선택적 `GOOGLE_PLACES_KEY`, 매칭 게이트 |
 | places/ratings 게이트 | 데이터 급감·중복·파서 변경 리포트 |
 | 검증 | test/typecheck/build의 첫 실패 |
+| 커밋 | 세 번 다시 받아 밀어도 실패 — main 과 데이터 충돌 |
+| 배포 깨우기 | 워크플로 권한 `actions: write` |
 
 2026-09-13과 09-20 실패는 쿠키 문제가 아니었다. 즐겨찾기 수집은 각각 4,090·4,098건으로
 성공했고, `enrich.mjs --only-new`가 이미 폐기된 `src/data/places.ts`를 열어 `ENOENT`로 실패했다.

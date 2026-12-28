@@ -20,10 +20,15 @@
 //   node scripts/ratings.mjs --force              --refresh 무시하고 전량 재수집
 //   node scripts/ratings.mjs --missing=hours      영업시간이 비어 있는 곳만 (재수집 주기 무시)
 //   node scripts/ratings.mjs --missing=entry      평점 기록이 아예 없는 곳만 (새로 저장한 곳)
+//   node scripts/ratings.mjs --missing=entry,naver,kakao
+//                                                 + 네이버 칸이 없는 곳 · 카카오 ID 는 있는데 카카오 칸이 없는 곳
+//
+// 실패는 직전 정상 값을 지우지 않는다(lastError 만 단다) — 규칙은 scripts/lib/ratings-state.mjs settle().
 
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, sleep, args } from './lib/places-io.mjs';
 import { fetchNaver, fetchKakao } from '../shared/parse-place.mjs';
+import { settle, missingWants } from './lib/ratings-state.mjs';
 
 const OUT = 'raw/ratings.json';
 const A = args();
@@ -64,23 +69,26 @@ const store = readJson(OUT, {});
 
 const cutoff = Date.now() - REFRESH_DAYS * 86400000;
 const isFresh = (entry) => entry?.at && Date.parse(entry.at) > cutoff;
+// 카카오 값은 그 값을 받은 카카오 ID 가 지금 장소의 ID 와 같을 때만 신선하다(매칭이 바뀌면 다시 받는다).
+const kakaoFresh = (cur, p) => isFresh(cur?.kakao) && (!cur.kakao.id || cur.kakao.id === p.kakaoId);
 
-// 실패로 남은 것만 다시 받는다. 파서를 고친 뒤 재분류할 때 쓴다.
-const failed = (e) => Boolean(e?.error || e?.parseError);
+// 실패로 남은 것만 다시 받는다. 파서를 고친 뒤 재분류할 때 쓴다. 직전 값을 남긴 실패(lastError)도 포함.
+const failed = (e) => Boolean(e?.error || e?.parseError || e?.lastError);
 
 // 특정 필드가 빈 곳만 고른다. 전량 재수집이 현실적이지 않을 때 쓴다 —
 // 네이버는 레이트리밋 때문에 4,084곳이 14시간이 걸린다(실측: 30초 백오프가 전체의 92%).
 // 판단 기준은 이미 내보낸 public/data/ratings.json 이다. 그게 지금 화면에 보이는 상태다.
-const MISSING = A.missing;
+// 쉼표로 여럿을 줄 수 있다(모드별 뜻은 ratings-state.mjs missingWants).
+const MISSING = A.missing ? String(A.missing).split(',').map((m) => m.trim()).filter(Boolean) : null;
+if (MISSING) missingWants(MISSING, undefined, {}); // 이상한 값이면 여기서 멈춘다
 const published = MISSING ? readJson('public/data/ratings.json', {}) : {};
-const lacks = (sid) => {
-  const e = published[sid];
-  if (MISSING === 'hours') return !e?.hours?.length;
-  if (MISSING === 'menus') return !e?.menus?.length;
-  if (MISSING === 'score') return !(e?.naver?.score ?? e?.kakao?.score);
-  // 새로 저장한 곳. 주간 샤드에만 맡기면 그 주에 1/4 만 받고 나머지는 최대 4주 뒤에 받는다(2026-12-12).
-  if (MISSING === 'entry') return !e;
-  throw new Error(`--missing 값이 이상합니다: ${MISSING} (hours | menus | score | entry)`);
+// 같은 실행에서 앞 단계(주간 샤드)가 이미 물은 칸은 결측 모드에서 다시 묻지 않는다.
+const RECENT_MS = 6 * 3600 * 1000;
+const triedAt = (e) => Math.max(...[e?.at, e?.lastErrorAt, e?.errorAt].map((t) => Date.parse(t ?? '') || 0));
+const justTried = (e) => Date.now() - triedAt(e) < RECENT_MS;
+const missingFor = (p, cur) => {
+  const w = missingWants(MISSING, published[p.placeId], p);
+  return { naver: w.naver && !justTried(cur?.naver), kakao: w.kakao && !justTried(cur?.kakao) };
 };
 
 let targets = places.filter((p) => {
@@ -88,9 +96,12 @@ let targets = places.filter((p) => {
   if (A['retry-failed']) return failed(cur?.naver) || (p.kakaoId && failed(cur?.kakao));
   // --missing 은 재수집 주기를 보지 않는다. 주기로 거르면 이미 받아 둔(그러나 그 필드가 빈)
   // 곳이 전부 걸러져 대상이 0건이 된다.
-  if (MISSING) return lacks(p.placeId);
+  if (MISSING) {
+    const w = missingFor(p, cur);
+    return (SOURCE !== 'kakao' && w.naver) || (SOURCE !== 'naver' && w.kakao);
+  }
   const needNaver = SOURCE !== 'kakao' && !isFresh(cur?.naver);
-  const needKakao = SOURCE !== 'naver' && p.kakaoId && !isFresh(cur?.kakao);
+  const needKakao = SOURCE !== 'naver' && p.kakaoId && !kakaoFresh(cur, p);
   return needNaver || needKakao;
 });
 
@@ -105,7 +116,7 @@ const withKakaoId = places.filter((p) => p.kakaoId).length;
 console.log(`장소 ${places.length}건 (kakaoId 보유 ${withKakaoId}건) · 이미 받은 것 ${Object.keys(store).length}건`);
 console.log(`대상 ${targets.length}건${MISSING ? ` (${MISSING} 결측분만)` : ''} · 소스 ${SOURCE} · 간격 ${DELAY}ms · 예상 ${Math.ceil((targets.length * DELAY) / 60000)}분`);
 
-const stat = { naverOk: 0, naverNull: 0, naverErr: 0, kakaoOk: 0, kakaoErr: 0, gone: 0, parseErr: 0 };
+const stat = { naverOk: 0, naverNull: 0, naverErr: 0, kakaoOk: 0, kakaoErr: 0, kakaoGone: 0, gone: 0, parseErr: 0 };
 let done = 0;
 
 const flush = () => writeJson(OUT, store);
@@ -114,8 +125,9 @@ for (const p of targets) {
   const cur = (store[p.placeId] ??= { name: p.name });
   const now = new Date().toISOString();
 
-  const wantNaver = MISSING ? true : A['retry-failed'] ? failed(cur.naver) : !isFresh(cur.naver);
-  const wantKakao = MISSING ? true : A['retry-failed'] ? failed(cur.kakao) : !isFresh(cur.kakao);
+  const miss = MISSING ? missingFor(p, cur) : null;
+  const wantNaver = miss ? miss.naver : A['retry-failed'] ? failed(cur.naver) : !isFresh(cur.naver);
+  const wantKakao = miss ? miss.kakao : A['retry-failed'] ? failed(cur.kakao) : !kakaoFresh(cur, p);
 
   if (SOURCE !== 'kakao' && wantNaver) {
     const r = await withRetry(() => getNaver(p.placeId), 'naver');
@@ -124,22 +136,24 @@ for (const p of targets) {
     else if (r.parseError) stat.parseErr++;
     else if (r.score === null) stat.naverNull++;
     else stat.naverOk++;
-    cur.naver = { ...r, at: now };
+    cur.naver = settle(cur.naver, r, now);
   }
 
   if (SOURCE !== 'naver' && p.kakaoId && wantKakao) {
     if (SOURCE === 'both') await sleep(300);
     const r = await withRetry(() => getKakao(p.kakaoId), 'kakao');
     if (r.error) stat.kakaoErr++;
+    else if (r.gone) stat.kakaoGone++;
     else stat.kakaoOk++;
-    cur.kakao = { ...r, at: now };
+    // 어느 카카오 ID 로 받은 값인지 남긴다. 매칭이 바뀌면 옛 ID 의 값을 새 가게에 붙이지 않는다.
+    cur.kakao = settle(cur.kakao, r, now, { id: p.kakaoId });
   }
 
   if (++done % 25 === 0) {
     flush();
     const pct = ((done / targets.length) * 100).toFixed(1);
     console.log(
-      `  ${done}/${targets.length} (${pct}%) · 네이버 점수 ${stat.naverOk} / 점수없음 ${stat.naverNull} / 실패 ${stat.naverErr} · 카카오 ${stat.kakaoOk}/${stat.kakaoErr} · 폐업 ${stat.gone}`,
+      `  ${done}/${targets.length} (${pct}%) · 네이버 점수 ${stat.naverOk} / 점수없음 ${stat.naverNull} / 실패 ${stat.naverErr} · 카카오 ${stat.kakaoOk}/${stat.kakaoErr} · 폐업 ${stat.gone} · 카카오에서 사라짐 ${stat.kakaoGone}`,
     );
   }
   await sleep(DELAY);

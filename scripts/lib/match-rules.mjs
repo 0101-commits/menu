@@ -58,6 +58,26 @@ export function judge(place, candName, dist) {
   return null;
 }
 
+/**
+ * 한 외부 ID(카카오·구글)를 우리 가게 여럿이 나눠 가졌을 때 누구에게서 떼는가.
+ *
+ * 외부 ID 하나는 가게 하나다. 둘 이상에 붙어 있으면 적어도 하나는 다른 가게의 평점을 보여 준다
+ * (2026-12: 카카오 3쌍 · 구글 6묶음 — 같은 건물의 형제 가게가 접두·근접 규칙으로 함께 붙었다).
+ *
+ *   members  같은 외부 ID 를 가진 우리 가게들 [{ key, name }]. 앞쪽이 먼저 저장한 곳이다.
+ *   extName  그 외부 ID 의 이름(매칭 때 받은 것). 모르면 null.
+ *
+ * 이름(정규화)이 외부 이름과 정확히 같은 가게만 남긴다. 그런 가게가 여럿이면(같은 가게를 두 번 저장)
+ * 먼저 저장한 한 곳만 남긴다. 외부 이름을 모르거나 정확히 같은 곳이 없으면 모두 뗀다 —
+ * 누가 맞는지 모를 때 남의 평점을 보이는 것보다 비워 두고 다음 매칭이 다시 찾게 하는 편이 낫다.
+ * 반환: ID 를 뗄 key 의 Set.
+ */
+export function sharedIdLosers(members, extName) {
+  const target = norm(extName);
+  const keep = target ? members.find((m) => norm(m.name) === target) : undefined;
+  return new Set(members.filter((m) => m !== keep).map((m) => m.key));
+}
+
 // ---------- 붙은 매칭이 맞는지 되재는 쪽 ----------
 // 위는 "붙일까" 를 정하고, 아래는 이미 붙은 것을 표본으로 "맞나" 를 되잰다.
 // scripts/google-verify-match.mjs 의 게이트가 이 판정을 쓴다.

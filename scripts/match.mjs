@@ -26,7 +26,9 @@
 
 import fs from 'node:fs';
 import { readPlaces, readJson, writeJson, sleep, args } from './lib/places-io.mjs';
-import { distanceM, judge } from './lib/match-rules.mjs';
+import { distanceM, judge, norm } from './lib/match-rules.mjs';
+import { googleAuthInfo } from './lib/ci-report.mjs';
+import { kakaoVanished, STATE_FILE } from './lib/ratings-state.mjs';
 
 const OUT = 'raw/match.json';
 const A = args();
@@ -41,6 +43,13 @@ let kakaoOff = ''; // 카카오가 연속으로 실패하면 이번 실행은 �
 let kakaoErrRun = 0;
 const KAKAO_ERR_STOP = 10;
 let googleOff = ''; // GOOGLE_AUTH 사유. 한 번 막히면 이번 실행은 구글을 더 부르지 않는다
+let googleAuth = null; // 거절 정보(공개해도 되는 것만) — raw/google-status.json 으로 남긴다
+let googleOk = false; // 이번 실행에서 구글 호출이 한 번이라도 성공했는지
+
+// 워크플로가 이 파일로 「구글 키」 이슈를 열고 닫는다(scripts/lib/ci-report.mjs googleKeyIssue).
+// raw/ 는 보강 워크플로가 캐시에서 되살리므로, 지난 실행 것이 남아 있지 않게 먼저 지운다.
+const GOOGLE_STATUS = 'raw/google-status.json';
+fs.rmSync(GOOGLE_STATUS, { force: true });
 
 const KAKAO_KEY = process.env.KAKAO_REST_KEY;
 const GOOGLE_KEY = process.env.GOOGLE_PLACES_KEY;
@@ -104,14 +113,25 @@ async function kakaoSearch(place) {
   return docs;
 }
 
-function pickKakao(place, docs) {
+/**
+ * 후보 순위. 같은 high 라도 이름이 정확히 같은 후보가 접두로만 맞은 후보보다 앞선다.
+ * 같은 건물의 형제 가게(「아루히」와 「아루히 니와」)는 둘 다 high 라, 거리만으로 고르면 더 가까운
+ * 다른 가게가 붙었다(2026-12 외부 ID 중복 9묶음).
+ */
+function rankOf(place, candName, confidence) {
+  if (confidence !== 'high') return 2;
+  return norm(place.name) === norm(candName) ? 0 : 1;
+}
+
+function pickKakao(place, docs, { exclude } = {}) {
   let best = null;
   for (const d of docs) {
+    if (exclude && String(d.id) === String(exclude)) continue;
     const dist = distanceM(place.lat, place.lng, Number(d.y), Number(d.x));
     let confidence = judge(place, d.place_name, dist);
     if (!confidence && dist <= 30 && coarseOk(place, d)) confidence = 'medium';
     if (!confidence) continue;
-    const rank = confidence === 'high' ? 0 : 1;
+    const rank = rankOf(place, d.place_name, confidence);
     if (!best || rank < best.rank || (rank === best.rank && dist < best.dist)) {
       best = { id: String(d.id), confidence, dist, rank, name: d.place_name };
     }
@@ -145,7 +165,10 @@ async function googleQuery(textQuery, place) {
   });
   // 403 사유(API 미사용·키 제한·결제 중지)는 본문에만 있다. 본문에 키는 들어 있지 않다.
   if (res.status === 401 || res.status === 403) {
-    throw new Error(`GOOGLE_AUTH: API 키·결제 설정을 확인하세요 — HTTP ${res.status} ${(await res.text()).slice(0, 400)}`);
+    const text = await res.text();
+    const e = new Error(`GOOGLE_AUTH: API 키·결제 설정을 확인하세요 — HTTP ${res.status} ${text.slice(0, 400)}`);
+    e.googleAuth = googleAuthInfo(res.status, text);
+    throw e;
   }
   if (res.status === 429) throw new Error('RATE_LIMIT');
   if (!res.ok) throw new Error(`HTTP ${res.status} ${(await res.text()).slice(0, 160)}`);
@@ -192,7 +215,7 @@ function pickGoogle(place, docs) {
     const dist = distanceM(place.lat, place.lng, lat, lng);
     const confidence = judge(place, d.displayName?.text, dist);
     if (!confidence) continue;
-    const rank = confidence === 'high' ? 0 : 1;
+    const rank = rankOf(place, d.displayName?.text, confidence);
     if (!best || rank < best.rank || (rank === best.rank && dist < best.dist)) {
       best = { id: d.id, confidence, dist, rank, name: d.displayName?.text };
     }
@@ -236,10 +259,20 @@ const missOK = (flag) => (RETRY_MISS ? false : Boolean(flag));
 const matchedK = (p, cur) => Boolean(p.kakaoId || cur?.kakaoId) || missOK(cur?.kakaoMiss);
 const matchedG = (p, cur) => Boolean(p.googlePlaceId || cur?.googlePlaceId) || missOK(cur?.googleMiss);
 
+// 카카오에서 사라진 가게. 평점 수집이 카카오 상세 404 를 띄워서 두 번 확인한 ID 는 지우고 다시 찾는다
+// (data/ratings-state.json 의 kg). 예전에는 kakaoId 가 남아 있어 「이미 매칭됨」으로 건너뛰었다.
+// 다시 못 찾으면 kakaoCleared 표시만 남기고, build-places 가 그걸 보고 places.json 에서도 뺀다.
+const ratingState = readJson(STATE_FILE, {});
+const vanished = new Set(
+  places.filter((p) => SOURCE !== 'google' && kakaoVanished(ratingState[p.placeId], p)).map((p) => p.placeId),
+);
+if (vanished.size) console.log(`카카오에서 사라진 것으로 두 번 확인된 ID ${vanished.size}건 — 지우고 다시 찾습니다`);
+const needKakao = (p, cur) => A.recheck || !matchedK(p, cur) || vanished.has(p.placeId);
+
 const needing = places.filter((p) => {
   const cur = store[p.placeId];
   if (A.recheck) return true;
-  const needK = SOURCE !== 'google' && !matchedK(p, cur);
+  const needK = SOURCE !== 'google' && needKakao(p, cur);
   const needG = wantGoogle && !matchedG(p, cur);
   return needK || needG;
 });
@@ -249,13 +282,19 @@ if (A.limit) targets = targets.slice(0, Number(A.limit));
 
 console.log(`장소 ${places.length}건 · 대상 ${targets.length}건 · 예상 ${Math.ceil((targets.length * DELAY * (wantGoogle ? 2 : 1)) / 60000)}분`);
 
-const stat = { kHigh: 0, kMed: 0, kMiss: 0, kErr: 0, gHigh: 0, gMed: 0, gMiss: 0, gErr: 0 };
+const stat = { kHigh: 0, kMed: 0, kMiss: 0, kErr: 0, kGone: 0, gHigh: 0, gMed: 0, gMiss: 0, gErr: 0 };
 let done = 0;
 
 for (const p of targets) {
   const cur = (store[p.placeId] ??= { name: p.name });
 
-  if (SOURCE !== 'google' && !kakaoOff && (A.recheck || !matchedK(p, cur))) {
+  if (SOURCE !== 'google' && !kakaoOff && needKakao(p, cur)) {
+    // 보강 캐시에는 예전에 지운 다른 ID 의 표시가 남아 있을 수 있다. 지금 사라진 ID 로 바꿔 적는다.
+    if (vanished.has(p.placeId) && String(cur.kakaoCleared ?? '') !== String(p.kakaoId)) {
+      cur.kakaoCleared = p.kakaoId;
+      for (const key of ['kakaoId', 'confidence', 'kakaoName', 'kakaoDist', 'kakaoMiss']) delete cur[key];
+      stat.kGone++;
+    }
     const docs = await withRetry(() => kakaoSearch(p), 'kakao');
     if (docs.__error) {
       // 처음 몇 건은 이유를 남긴다. 12-11 에는 오류 건수만 찍혀 원인을 알 수 없었다.
@@ -268,7 +307,8 @@ for (const p of targets) {
     }
     else {
       kakaoErrRun = 0;
-      const hit = pickKakao(p, docs);
+      // 사라진 그 ID 는 검색에 나와도 다시 붙이지 않는다(상세가 두 번 404 였다).
+      const hit = pickKakao(p, docs, { exclude: cur.kakaoCleared });
       if (!hit) debugCandidates('kakao', p, docs, (d) => [Number(d.y), Number(d.x)]);
       if (hit) {
         cur.kakaoId = hit.id;
@@ -289,16 +329,20 @@ for (const p of targets) {
       // 구글 하나 때문에 월간 보강(영업시간·메뉴·평점)이 통째로 멈추던 것(2026-10-01).
       if (!String(e.message).startsWith('GOOGLE_AUTH')) throw e;
       googleOff = String(e.message).replace(/\s+/g, ' ');
+      googleAuth = e.googleAuth ?? { http: 0, status: '', reason: '' };
       console.log(`::warning title=구글 매칭 중단::${googleOff}`);
       return null;
     });
     if (docs?.__error) { stat.gErr++; }
     else if (docs) {
+      googleOk = true;
       const hit = pickGoogle(p, docs);
       if (!hit) debugCandidates('google', p, docs, (d) => (d.location ? [d.location.latitude, d.location.longitude] : null));
       if (hit) {
         cur.googlePlaceId = hit.id;
         cur.googleConfidence = hit.confidence;
+        // 구글 쪽 이름. 같은 구글 ID 가 여러 가게에 붙었을 때 누구를 남길지 이걸로 정한다(build-places).
+        cur.googleName = hit.name;
         hit.confidence === 'high' ? stat.gHigh++ : stat.gMed++;
         delete cur.googleMiss;
       } else { cur.googleMiss = true; stat.gMiss++; }
@@ -314,6 +358,9 @@ for (const p of targets) {
 }
 
 writeJson(OUT, store);
+// 구글 키 상태. 이번 실행에서 구글을 부르지 않았으면(대상 없음·키 없음) 판단하지 않는다.
+writeJson(GOOGLE_STATUS, googleAuth ? { state: 'auth-error', ...googleAuth }
+  : googleOk ? { state: 'ok' } : { state: wantGoogle ? 'unchecked' : 'no-key' });
 
 const total = places.length;
 const kRate = ((stat.kHigh + stat.kMed) / (targets.length || 1)) * 100;
