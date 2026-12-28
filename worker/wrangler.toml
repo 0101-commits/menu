@@ -28,6 +28,10 @@
 name = "matpin-ratings"
 main = "index.js"
 compatibility_date = "2026-09-01"
+# 앱은 본 주소(workers.dev)만 쓴다. 판마다 따로 생기는 주소는 쓰지 않으므로 끈다.
+# 줄을 지우면 앞 설정이 그대로 남으니 false 로 적어 둔다.
+workers_dev = true
+preview_urls = false
 
 # 매일 03:30 KST(18:30 UTC). 가장 오래된 구글 값부터 DAILY_REFRESH 건을 다시 받는다.
 # 월 1회 전량 갱신은 못 쓴다 — 3,613곳이면 무료 한도(월 1,000)의 세 배다.
@@ -89,3 +93,7 @@ simple = { limit = 30, period = 60 }
 name = "IDS_LIMIT"
 namespace_id = "2002"
 simple = { limit = 100, period = 60 }
+
+# 실패와 상한 거절을 Workers 로그에서 볼 수 있게 한다.
+[observability]
+enabled = true
