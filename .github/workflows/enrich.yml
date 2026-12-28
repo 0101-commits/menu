@@ -84,6 +84,8 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false # 올리는 자격은 아래 커밋 단계만 받는다
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -175,7 +177,7 @@ jobs:
         run: npm run build:meta
 
       # 외부 설치 파일은 키를 쓰는 단계가 모두 끝난 뒤에 받는다. 위 스크립트는 node 기본 기능만 쓴다.
-      - run: npm ci
+      - run: npm ci --ignore-scripts
 
       - name: 규칙 검사
         run: npm run test
@@ -204,7 +206,16 @@ jobs:
 
       - name: 커밋
         id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # 올리는 자격은 이 단계에만 준다(디스크에 남기지 않는다). 이 단계의 git 은 훅을 쓰지 않는다.
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export GIT_CONFIG_COUNT=2
+          export GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null
+          export GIT_CONFIG_KEY_1=http.https://github.com/.extraheader GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth"
+          unset auth GH_TOKEN
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add public/data/places.json public/data/ratings.json public/data/meta.json public/data/details.json data/ratings-state.json
