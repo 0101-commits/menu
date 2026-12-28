@@ -207,6 +207,11 @@ export function DataPanel({ open, onClose, meta, openCount, visitCount, onExport
                 )}
               </dl>
             )}
+            {data && openCount != null && openCount < data.places.total && (
+              <p className="m-0 mt-2 text-xs text-fg-muted">
+                뺀 {(data.places.total - openCount).toLocaleString()}곳에는 네이버 폐업 표시가 있는 곳과 평점을 받을 때 폐업으로 확인한 곳이 함께 들어 있어요.
+              </p>
+            )}
             <p className="m-0 mt-3 flex items-center gap-1.5 text-xs text-fg-muted" role="status">
               {health === 'loading' ? '평점 조회 기능 확인 중' : health === 'error' ? (
                 <><AlertTriangle className="w-3.5 h-3.5 text-[var(--matpin-closing)]" aria-hidden="true" />평점 조회 기능 연결 안 됨</>

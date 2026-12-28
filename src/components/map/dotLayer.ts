@@ -1,7 +1,7 @@
 import type { Place } from '../../types';
 import type { KakaoNS } from '../../lib/kakao';
 import { markerTier, type MarkerTier } from '../../lib/map-geometry';
-import { LABEL_H, PIN_R, STEM, labelBox, layoutPins, overlaps, type Box, type PinShape } from '../../lib/pin-layout';
+import { LABEL_H, PIN_R, STEM, labelBox, layoutPins, overlaps, type Box } from '../../lib/pin-layout';
 import type { KakaoObject } from './types';
 
 /** 화면 밖으로 미리 칠해 두는 폭(px). 이만큼 끌기 전에는 다시 칠하지 않는다. */
@@ -62,7 +62,7 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
       // CPU 4배 감속에서 100~500ms 걸렸다. (화면 근처 오차 0.5px 이하, 400km 밖은 5px — 어차피 안 그린다)
       const latLng = new kakao.maps.LatLng(place.lat, place.lng);
       const coords = latLng.toCoords();
-      return { place, latLng, cx: coords.getX() as number, cy: coords.getY() as number, score: undefined as number | undefined, name: place.name.length > NAME_MAX ? `${place.name.slice(0, NAME_MAX)}…` : place.name, nameWidth: 0, labelWidth: 0, x: 0, y: 0, shape: null as PinShape | null };
+      return { place, latLng, cx: coords.getX() as number, cy: coords.getY() as number, score: undefined as number | undefined, name: place.name.length > NAME_MAX ? `${place.name.slice(0, NAME_MAX)}…` : place.name, nameWidth: 0, labelWidth: 0, x: 0, y: 0, dx: 0, shape: null as 'dot' | 'label' | null };
     });
   const canvas = document.createElement('canvas');
   canvas.style.position = 'absolute';
@@ -88,7 +88,7 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
     c.shadowOffsetY = 1.5;
     c.fillStyle = theme.paper;
     c.beginPath();
-    c.roundRect(x - item.labelWidth / 2, top, item.labelWidth, LABEL_H, 9);
+    c.roundRect(x - item.labelWidth / 2 + item.dx, top, item.labelWidth, LABEL_H, 9);
     c.fill();
     c.beginPath();
     c.arc(x, y, PIN_R, 0, Math.PI * 2);
@@ -100,7 +100,7 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
     c.fill();
     c.font = theme.font;
     c.textBaseline = 'middle';
-    const start = x - item.labelWidth / 2 + PAD;
+    const start = x - item.labelWidth / 2 + item.dx + PAD;
     c.fillStyle = theme.ink;
     c.fillText(item.name, start, top + LABEL_H / 2 + 0.5);
     c.fillStyle = theme.go;
@@ -178,9 +178,9 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
       .sort((p, q) => q.score! - p.score! || p.place.id - q.place.id);
     ranked.forEach(measure);
     const shapes = layoutPins(ranked, area, avoid);
-    ranked.forEach((item, i) => { item.shape = shapes[i]; });
+    ranked.forEach((item, i) => { item.dx = shapes[i] ?? 0; item.shape = shapes[i] === null ? 'dot' : 'label'; });
     const labelled = ranked.filter((item) => item.shape === 'label');
-    const taken = labelled.map((item) => labelBox(item.x, item.y, item.labelWidth));
+    const taken = labelled.map((item) => labelBox(item.x, item.y, item.labelWidth, item.dx));
 
     // 점을 먼저, 이름표를 나중에. 이름표에 가리는 점은 그리지 않는다.
     const { r, line } = DOT[tier];
@@ -302,7 +302,7 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
       // 이름표가 점보다 위에 그려져 있으므로 먼저 본다. 서로 겹치지 않게 세웠으니 하나뿐이다.
       for (const item of items) {
         if (item.shape !== 'label') continue;
-        const box = labelBox(item.x, item.y, item.labelWidth);
+        const box = labelBox(item.x, item.y, item.labelWidth, item.dx);
         if (x >= box.l - 4 && x <= box.r + 4 && y >= box.t - 7 && y <= box.b + 6) {
           return { places: [item.place], direct: true };
         }

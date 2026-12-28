@@ -123,7 +123,7 @@ export function summarize(r: Ratings | undefined, means: SourceMeans = DEFAULT_M
     spread !== null && spread >= 0.8
       ? '지도마다 평점이 갈립니다'
       : smallSample
-        ? `${SOURCE_LABEL[smallSample]} 리뷰가 적습니다`
+        ? `${SOURCE_LABEL[smallSample]} 리뷰가 적어요`
         : undefined;
 
   return {

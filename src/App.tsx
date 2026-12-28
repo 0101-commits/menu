@@ -303,7 +303,10 @@ export default function App() {
     onClick: () => { search.clearNear(); search.setScope('all'); },
   });
   // 원인을 푸는 버튼을 맨 앞에 둔다(조건 때문이면 「조건 모두 지우기」가 먼저).
-  const emptyActions = leadEmptyAction(actionList, search.emptyReason);
+  const ordered = leadEmptyAction(actionList, search.emptyReason);
+  // 검색어로 못 찾았을 때는 검색어를 지우는 버튼이 먼저다.
+  const byText = Boolean(search.textFilter.trim()) && search.emptyReason !== 'filters' && search.emptyReason !== 'near';
+  const emptyActions = byText ? [...ordered].sort((x, y) => Number(y.label === '검색어 지우기') - Number(x.label === '검색어 지우기')) : ordered;
 
   const resetKey = [
     search.sort, search.textFilter, search.categories.join('|'), search.openOnly, search.minScore,
@@ -445,7 +448,7 @@ export default function App() {
             <header className="shrink-0 px-4 pb-1">
               <div className="flex items-center justify-between gap-2 min-h-11">
                 <h1 className="m-0 text-xl font-extrabold tracking-tight text-fg truncate" aria-live="polite" aria-atomic="true">
-                  {openList.open != null ? '지금 문 연 곳' : spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한 곳 전체' : '이 지도에 저장한'} {(openList.open ?? listed.length).toLocaleString()}곳
+                  {openList.open != null ? (spotlight ? '표시한 곳 중 문 연 곳' : search.near ? `${search.near.label} 근처 문 연 곳` : search.scope === 'all' ? '전체에서 문 연 곳' : '지금 문 연 곳') : spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한 곳 전체' : '이 지도에 저장한'} {(openList.open ?? listed.length).toLocaleString()}곳
                 </h1>
                 {spotlight ? (
                   <button type="button" data-nodrag className={`${TEXT_BUTTON} -mr-2 shrink-0`} onClick={() => setSpotlight(null)}>모두 보기</button>

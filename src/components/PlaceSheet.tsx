@@ -220,7 +220,7 @@ export function PlaceSheet({
                   <span className="block h-full origin-left bg-primary" style={{ transform: `scaleX(${(row.score ?? 0) / 5})` }} />
                 </span>
                 <span className={`min-w-[2.25rem] text-right ${row.score != null ? 'font-semibold text-fg' : 'text-fg-muted'}`}>
-                  {row.score?.toFixed(1) ?? row.state}
+                  {row.score?.toFixed(1) ?? (row.state === '비공개' ? '비공개' : '없음')}
                 </span>
                 {row.note && <span className="col-start-2 col-span-2 -mt-1 text-xs text-fg-muted">{row.note}</span>}
               </li>
