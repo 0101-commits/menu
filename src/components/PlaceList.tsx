@@ -3,7 +3,7 @@
 // "전체" 를 켜면 4,000 곳이 한 번에 들어온다. 전부 그리면 스크롤이 끊기므로
 // 화면에 닿는 만큼만 그리고 바닥에 닿으면 늘린다. 라이브러리를 넣을 일은 아니다.
 
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Place, RatingsMap } from '../types';
 import { PlaceCard } from './PlaceCard';
 import { haversine } from '../lib/geo';
@@ -45,14 +45,12 @@ interface Props {
    * 보던 자리를 잃는" 상태가 된다(실측으로 scrollTop 600 → 0).
    */
   resetKey?: string;
-  /** 이 자리 앞에 나눔 줄을 둔다(문 연 곳과 나머지). */
-  divider?: { at: number; label: string };
 }
 
 export function PlaceList({
   places, ratings, means, showGoogle, ratingsLoading,
   selectedPlaceId, onDetail, origin, emptyHint, emptyActions = [], visited, verdicts,
-  autoScroll = false, onRendered, resetKey = '', divider,
+  autoScroll = false, onRendered, resetKey = '',
 }: Props) {
   const [limit, setLimit] = useState(PAGE);
   const sentinel = useRef<HTMLLIElement>(null);
@@ -101,35 +99,35 @@ export function PlaceList({
 
   if (places.length === 0) {
     return (
-        <div className="flex-1 overflow-y-auto px-4 py-3 text-center" role="status" aria-live="polite">
-          <p className="text-base font-bold text-fg m-0">조건에 맞는 곳이 없어요</p>
-          {emptyHint && <p className="text-sm text-fg-muted m-0 mt-1">{emptyHint}</p>}
-          {emptyActions.length > 0 && (
-            <div className="mt-3 flex flex-wrap justify-center gap-2">
-              {emptyActions.map((action) => (
-                <button
-                  key={action.label}
-                  type="button"
-                  onClick={action.onClick}
-                  className="min-h-11 px-4 rounded-[14px] bg-primary-weak text-sm font-bold text-fg hover:bg-primary-weak-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
-                  {action.label}
-                </button>
-              ))}
-            </div>
-          )}
+        <div className="flex-1 grid place-items-center p-6 text-center" role="status" aria-live="polite">
+          <div>
+            <img src={`${import.meta.env.BASE_URL}illust/empty.svg`} alt="" width={128} height={96} className="mx-auto mb-3" />
+            <p className="text-sm text-fg-muted m-0">조건에 맞는 곳이 없어요</p>
+            {emptyHint && <p className="text-xs text-fg-muted m-0 mt-1">{emptyHint}</p>}
+            {emptyActions.length > 0 && (
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {emptyActions.map((action) => (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={action.onClick}
+                    className="min-h-11 px-4 rounded-full border border-line bg-surface text-sm font-semibold text-fg hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                  >
+                    {action.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
     );
   }
 
   return (
     <ul ref={scroller} className="flex-1 overflow-y-auto overscroll-contain m-0 p-0 list-none">
-      {shown.map((place, i) => (
-        <Fragment key={place.placeId}>
-        {divider?.at === i && (
-          <li className="px-4 py-2.5 bg-surface-fill text-sm font-semibold text-fg-muted">{divider.label}</li>
-        )}
+      {shown.map((place) => (
         <PlaceCard
+          key={place.placeId}
           place={place}
           ratings={ratings[place.placeId]}
           distanceKm={origin ? haversine(origin.lat, origin.lng, place.lat, place.lng) : undefined}
@@ -141,10 +139,9 @@ export function PlaceList({
           visited={visited.has(place.placeId)}
           verdict={verdicts?.get(place.placeId)}
         />
-        </Fragment>
       ))}
       {limit < places.length && (
-        <li ref={sentinel} className="grid place-items-center py-4 text-sm text-fg-muted">
+        <li ref={sentinel} className="grid place-items-center py-4 text-xs text-fg-muted">
           {places.length - limit}곳 더
         </li>
       )}

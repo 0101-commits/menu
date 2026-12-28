@@ -32,7 +32,7 @@ export function TripPage({ places, onRendered, ratings, means, visits, showGoogl
 
   return (
     <Page title="여행지별로 보기" onBack={back} {...page}>
-      <h3 className="shrink-0 m-0 px-4 pb-3 text-xl font-extrabold tracking-tight">
+      <h3 className="shrink-0 m-0 px-5 pb-3 text-[1.375rem] font-bold tracking-tight">
         {sido ? `${shortSido(sido)}${sigungu ? ` ${sigungu}` : ''}에 저장한 ${shown.length.toLocaleString()}곳` : '어디로 가세요?'}
       </h3>
       {/* 세종처럼 시군구가 없는 곳은 바로 가게를 보인다. */}
@@ -48,7 +48,7 @@ export function TripPage({ places, onRendered, ratings, means, visits, showGoogl
               <button
                 type="button"
                 onClick={() => (sido ? setSigungu(g.name) : setSido(g.name))}
-                className="w-full flex items-center gap-3 min-h-14 px-4 py-2 text-left hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+                className="w-full flex items-center gap-3 min-h-14 px-5 py-2 text-left hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
               >
                 <span className="flex-1 min-w-0">
                   <span className="block text-base font-bold text-fg">{sido ? g.name : shortSido(g.name)}</span>
@@ -62,7 +62,7 @@ export function TripPage({ places, onRendered, ratings, means, visits, showGoogl
         </ul>
       )}
       {sido && (
-        <div className="shrink-0 flex px-4 py-3 border-t border-line-subtle" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+        <div className="shrink-0 flex px-5 py-3 border-t border-line-subtle" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           <button type="button" className={PRIMARY} onClick={() => onShowOnMap(shown)}>지도로 보기</button>
         </div>
       )}

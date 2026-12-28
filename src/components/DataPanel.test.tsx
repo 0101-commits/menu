@@ -56,18 +56,11 @@ describe('DataPanel', () => {
   it('폐업·정보 변경 건수는 0보다 클 때만 보여 준다', () => {
     const props = { open: true, onClose: () => undefined, visitCount: 0, onExport: () => undefined, onImport: () => ({ imported: 0, updated: 0, kept: 0, total: 0 }) };
     const { rerender } = render(<DataPanel {...props} meta={meta} />);
-    expect(screen.queryByText('폐업 표시')).not.toBeInTheDocument();
+    expect(screen.queryByText('네이버 폐업 표시')).not.toBeInTheDocument();
     expect(screen.queryByText('네이버 정보 변경 표시')).not.toBeInTheDocument();
     rerender(<DataPanel {...props} meta={{ ...meta, data: { ...meta.data, places: { ...meta.data.places, closed: 3, infoChanged: 0 } } }} />);
-    expect(screen.getByText('폐업 표시')).toBeInTheDocument();
+    expect(screen.getByText('네이버 폐업 표시')).toBeInTheDocument();
     expect(screen.getByText('3곳')).toBeInTheDocument();
     expect(screen.queryByText('네이버 정보 변경 표시')).not.toBeInTheDocument();
-  });
-
-  it('폐업 표시는 화면에서 실제로 뺀 수를 적는다', () => {
-    // 즐겨찾기 표시 3곳에 평점에서 확인한 2곳을 더해 5곳을 뺐다.
-    render(<DataPanel open onClose={() => undefined} meta={{ ...meta, data: { ...meta.data, places: { ...meta.data.places, closed: 3 } } }} openCount={95} visitCount={0} onExport={() => undefined} onImport={() => ({ imported: 0, updated: 0, kept: 0, total: 0 })} />);
-    expect(screen.getByText('폐업 표시').nextElementSibling).toHaveTextContent('5곳');
-    expect(screen.getByText('95곳')).toBeInTheDocument();
   });
 });

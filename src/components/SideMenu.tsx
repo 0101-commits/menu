@@ -21,7 +21,7 @@ interface Props {
   stale: boolean;
 }
 
-const ITEM = 'w-full flex items-center gap-3.5 min-h-[3.25rem] px-3 rounded-[14px] text-left hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';
+const ITEM = 'w-full flex items-center gap-3.5 min-h-[3.25rem] px-3 rounded-xl text-left hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';
 
 export function SideMenu({ onClose, onOpen, total, regions, visitCount, checkCount, largeText, onLargeText, dark, onDark, onInstall, stale }: Props) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -46,7 +46,7 @@ export function SideMenu({ onClose, onOpen, total, regions, visitCount, checkCou
       <Icon className="w-[1.375rem] h-[1.375rem] shrink-0 text-fg-muted" aria-hidden="true" />
       <span className="min-w-0">
         <span className="block text-base font-semibold text-fg">{title}</span>
-        {note && <span className="block text-sm text-fg-muted">{note}</span>}
+        {note && <span className="block text-[0.8125rem] text-fg-muted">{note}</span>}
       </span>
     </button>
   );
@@ -54,7 +54,7 @@ export function SideMenu({ onClose, onOpen, total, regions, visitCount, checkCou
     <button type="button" role="switch" aria-checked={on} onClick={onClick} className={ITEM}>
       <Icon className="w-[1.375rem] h-[1.375rem] shrink-0 text-fg-muted" aria-hidden="true" />
       <span className="flex-1 text-base font-semibold text-fg">{title}</span>
-      <span aria-hidden="true" className={`w-11 h-6 p-0.5 rounded-full transition-colors ${on ? 'bg-primary' : 'bg-line-strong'}`}>
+      <span aria-hidden="true" className={`w-11 h-6 p-0.5 rounded-full transition-colors ${on ? 'bg-fg' : 'bg-line-strong'}`}>
         <span className={`block w-5 h-5 rounded-full bg-surface transition-transform ${on ? 'translate-x-5' : ''}`} />
       </span>
     </button>
@@ -67,11 +67,11 @@ export function SideMenu({ onClose, onOpen, total, regions, visitCount, checkCou
         role="dialog"
         aria-modal="true"
         aria-label="메뉴"
-        className="h-full w-[min(20.5rem,calc(100vw-3.5rem))] overflow-y-auto overscroll-contain bg-surface rounded-r-[20px] px-3 pb-6 matpin-slide"
+        className="h-full w-[min(20.5rem,calc(100vw-3.5rem))] overflow-y-auto overscroll-contain bg-surface rounded-r-3xl px-3 pb-6 matpin-slide"
         style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
       >
         <div className="flex items-center justify-between pl-3">
-          <h2 className="m-0 text-2xl font-extrabold tracking-tight text-fg">맛핀</h2>
+          <h2 className="m-0 text-2xl font-extrabold tracking-tight text-primary-fg">맛핀</h2>
           <button type="button" onClick={onClose} aria-label="메뉴 닫기" className={ICON_BUTTON}><X className="w-5 h-5" /></button>
         </div>
         <h3 className="m-0 mt-3 px-3 text-sm font-medium text-fg-muted">갈 곳 찾기</h3>

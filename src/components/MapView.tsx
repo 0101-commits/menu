@@ -10,7 +10,7 @@ import { useBaseMap } from './map/useBaseMap';
 import { usePlaceLayers } from './map/usePlaceLayers';
 import { useDiscoveryLayer } from './map/useDiscoveryLayer';
 
-const PANEL = 'bg-surface-raised text-fg rounded-2xl shadow-[var(--matpin-shadow)] border border-line';
+const PANEL = 'bg-surface-raised text-fg rounded-xl shadow-xl border border-line';
 
 export interface MapFocus {
   lat: number;
@@ -29,7 +29,7 @@ interface Props {
   scores: ReadonlyMap<string, number>;
   selectedPlace: Place | null;
   onSelect: (place: Place | null) => void;
-  onBoundsChange: (visible: Place[], center: { lat: number; lng: number }, level: number, view?: { lat: number; lng: number }, held?: boolean) => void;
+  onBoundsChange: (visible: Place[], center: { lat: number; lng: number }, level: number) => void;
   initialView?: { c?: { lat: number; lng: number }; z?: number };
   focus: MapFocus | null;
   discovered: Discovered[];
@@ -58,7 +58,7 @@ export function MapView({
   const [notice, setNotice] = useState<string | null>(null);
 
   const clearDiscovery = useCallback(() => setOpenDiscovered(null), []);
-  const base = useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery: clearDiscovery, visibleIds, insets: { top: topInset, bottom: bottomInset, left: leftInset } });
+  const base = useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery: clearDiscovery, visibleIds });
   const setNearby = base.setNearby;
   const clearNearby = useCallback(() => setNearby(null), [setNearby]);
   const clearTransient = useCallback(() => {
@@ -113,7 +113,7 @@ export function MapView({
   return (
     <div className="w-full h-full relative">
       <div className="absolute inset-0">
-        <div ref={base.runtime.mapEl} className="w-full h-full" role="region" aria-label="맛집 지도" />
+        <div ref={base.runtime.mapEl} className="w-full h-full" aria-label="맛집 지도" />
       </div>
 
       {notice && (
@@ -179,10 +179,10 @@ export function MapView({
           disabled={locating}
           aria-label="현재 위치로 이동"
           style={{ bottom: bottomInset + 16 }}
-          className="absolute right-3 z-10 grid place-items-center w-12 h-12 bg-surface-raised rounded-[14px] shadow-[var(--matpin-shadow)] hover:bg-surface-pressed transition-colors disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="absolute right-3 z-10 grid place-items-center w-12 h-12 bg-surface-raised rounded-full shadow-lg hover:bg-surface-pressed transition-colors border border-line disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           {locating
-            ? <Loader2 className="w-5 h-5 text-primary-fg animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            ? <Loader2 className="w-5 h-5 text-primary-fg animate-spin" aria-hidden="true" />
             : <LocateFixed className="w-5 h-5 text-primary-fg" />}
         </button>
       )}
@@ -190,7 +190,7 @@ export function MapView({
       {base.status === 'loading' && (
         <div className="absolute inset-0 grid place-items-center bg-surface-sunken z-50" role="status">
           <div className="text-center">
-            <Loader2 className="w-10 h-10 mx-auto mb-4 text-primary-fg animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <Loader2 className="w-10 h-10 mx-auto mb-4 text-primary-fg animate-spin" aria-hidden="true" />
             <p className="text-fg-muted">지도를 불러오는 중</p>
           </div>
         </div>
@@ -199,15 +199,14 @@ export function MapView({
         <div className="absolute inset-0 grid place-items-center bg-surface-sunken z-50 p-6" role="alert">
           <div className={`text-center ${PANEL} p-6 max-w-sm`}>
             <img src={`${import.meta.env.BASE_URL}illust/map-error.svg`} alt="" width={128} height={96} className="mx-auto mb-3" />
-            <p className="font-bold text-lg mb-2 text-fg">지도를 불러오지 못했어요</p>
+            <p className="font-bold text-lg mb-2 text-fg">지도를 불러오지 못했습니다</p>
             <p className="text-sm text-fg-muted m-0">
-              이 주소({typeof window !== 'undefined' ? window.location.origin : ''})가 카카오 개발자 콘솔에 등록돼 있는지 확인해 주세요. 네트워크 문제일 수도 있어요.
+              이 주소({typeof window !== 'undefined' ? window.location.origin : ''})가 카카오 개발자 콘솔에 등록돼 있는지 확인해 주세요. 네트워크 문제일 수도 있습니다.
             </p>
-            <p className="text-sm text-fg-muted m-0 mt-2">목록과 검색은 그대로 쓸 수 있어요.</p>
-            <button type="button" onClick={() => window.location.reload()} className="mt-4 mr-2 inline-flex items-center justify-center min-h-11 px-4 rounded-[14px] bg-primary-weak text-fg font-bold text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">다시 시도</button>
+            <p className="text-sm text-fg-muted m-0 mt-2">목록과 검색은 그대로 쓸 수 있습니다.</p>
             <a
               href={`${import.meta.env.BASE_URL}setup.html`}
-              className="mt-4 inline-flex items-center justify-center min-h-11 px-4 rounded-[14px] bg-primary text-on-primary font-semibold text-sm hover:bg-primary-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="mt-4 inline-flex items-center justify-center min-h-11 px-4 rounded-lg bg-primary text-on-primary font-semibold text-sm hover:bg-primary-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               지도 켜는 법 보기
             </a>

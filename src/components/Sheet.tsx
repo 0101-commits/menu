@@ -15,7 +15,7 @@ export function Sheet({ open, onClose, title, footer, children }: {
           <BottomSheet.Header><BottomSheet.Title>{title}</BottomSheet.Title></BottomSheet.Header>
           <BottomSheet.Body style={{ minHeight: 0, flex: '1 1 auto', overflowY: 'auto', overscrollBehavior: 'contain' }}>{children}</BottomSheet.Body>
           {footer && <BottomSheet.Footer>{footer}</BottomSheet.Footer>}
-          <BottomSheet.CloseButton aria-label="닫기" style={{ width: 44, height: 44 }}><X className="w-5 h-5" aria-hidden="true" /></BottomSheet.CloseButton>
+          <BottomSheet.CloseButton aria-label="닫기"><X className="w-5 h-5" aria-hidden="true" /></BottomSheet.CloseButton>
         </BottomSheet.Content>
       </BottomSheet.Positioner>
     </BottomSheet.Root>
