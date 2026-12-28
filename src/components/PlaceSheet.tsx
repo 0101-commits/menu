@@ -1,17 +1,15 @@
 // 가게 정보. 모바일에서는 바텀시트, 데스크톱에서는 목록 옆 패널 안에 들어간다.
 //
-// 절반 높이에서 먼저 보이는 순서: 이름과 종합 평점, 지금 영업하는지, 할 일(가 봤어요, 약속 후보),
-// 특히 많이 꼽은 점, 지도별 평점. 메뉴와 영업시간은 올려서 본다.
+// 절반 높이에서 먼저 보이는 순서: 이름, 종합 평점과 지도별 막대, 영업과 주소, 지도 앱 버튼,
+// 가 봤어요와 약속 후보. 메뉴와 영업시간은 올려서 본다.
 
 import { useEffect, useRef } from 'react';
-import { X, Clock, UtensilsCrossed, Tag, MapPin, Check, Plus, Sparkles, Users, ChevronLeft, ChevronRight } from 'lucide-react';
+import { X, Clock, UtensilsCrossed, Tag, Check, Plus, Sparkles, Users, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Callout, Chip } from '@seed-design/react';
 import type { Place, PlaceDetails, Ratings } from '../types';
-import { BrandDot } from './BrandDot';
-import { FoodTile } from './FoodTile';
 import { PlaceLinks } from './PlaceLinks';
 import { STATE_CLASS } from './PlaceCard';
-import { ICON_BUTTON, PRIMARY, SECONDARY } from './ui';
+import { ICON_BUTTON, SECONDARY } from './ui';
 import { formatDistance } from '../lib/geo';
 import { agoLabel, formatCount, formatPrice, rankLabel, scoreLabel, summarize, type SourceMeans } from '../lib/rating';
 import { ratingRows } from '../lib/rating-rows';
@@ -74,7 +72,7 @@ function BusyChart({ busy }: { busy: NonNullable<PlaceDetails['busy']> }) {
           <span
             key={i}
             title={`${busy.from + i}시`}
-            className={`flex-1 rounded-t-sm ${busy.from + i === hour ? 'bg-fg' : 'bg-line-strong'}`}
+            className={`flex-1 rounded-t-sm ${busy.from + i === hour ? 'bg-primary' : 'bg-line-strong'}`}
             style={{ height: `${v ? Math.max(v, 4) : 0}%` }}
           />
         ))}
@@ -94,6 +92,9 @@ export function PlaceSheet({
   place, ratings, details, means, googleEnabled, distanceKm, highlight, candidate, onToggleCandidate, onClose, visit, onToggleVisit, onNote, onVerdict, nav,
 }: Props) {
   const menus = details?.menus ?? ratings?.menus;
+  // 열거나 이전, 다음으로 넘기면 초점을 가게 이름으로 옮긴다. 지도에서 골랐을 때 화면이 튀지 않게 굴리지 않는다.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [place.placeId]);
   // 좌우로 밀어 목록의 이전·다음 가게로(카카오맵 6.28 「장소 패널 좌우 넘기기」).
   // 밀리는 동안 본문을 손가락을 따라 조금 움직여 넘어간다는 걸 보여 준다 — 매 움직임마다
   // 다시 그리지 않도록 상태 대신 ref 와 style 을 직접 만진다.
@@ -164,8 +165,14 @@ export function PlaceSheet({
       onTouchEnd={onTouchEnd}
       onTouchCancel={onTouchCancel}
     >
-      <header className="px-5 pt-1 pb-3 shrink-0">
-        <div className="flex items-center justify-end -mr-3">
+      <header className="pl-4 pr-1 pb-2 shrink-0 flex items-start gap-1">
+        <div className="flex-1 min-w-0 pt-1.5">
+          <h3 ref={heading} tabIndex={-1} className="outline-none font-extrabold text-[1.625rem] leading-tight tracking-tight text-fg m-0 line-clamp-2">{place.name}</h3>
+          <p className="m-0 mt-0.5 text-sm text-fg-muted">
+            {[place.mcidName || place.category, place.dong || place.sigungu, distanceKm != null && formatDistance(distanceKm), price].filter(Boolean).join(', ')}
+          </p>
+        </div>
+        <div className="flex items-center shrink-0">
           {/* 밀어 넘기기는 손가락 전용이라 같은 일을 하는 버튼을 둔다(키보드, 마우스, 보조기술). */}
           {nav && (
             <>
@@ -181,29 +188,10 @@ export function PlaceSheet({
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="flex items-center gap-3">
-          <FoodTile place={place} size={52} />
-          <div className="flex-1 min-w-0">
-            <h3 className="font-bold text-[1.375rem] leading-tight tracking-tight text-fg m-0 line-clamp-2">{place.name}</h3>
-            <p className="m-0 mt-0.5 text-sm text-fg-muted truncate">
-              {[place.mcidName || place.category, place.dong || place.sigungu, distanceKm != null && formatDistance(distanceKm)].filter(Boolean).join(', ')}
-              {price && <span className="ml-1.5 tracking-[0.15em]">{price}</span>}
-            </p>
-          </div>
-          {sum.combined != null && (
-            <p className="m-0 shrink-0 text-right">
-              <span className="block text-[1.625rem] font-bold leading-none tracking-tight text-fg tabular-nums">{sum.combined.toFixed(1)}</span>
-              <span className="block mt-1 text-xs text-fg-muted">
-                {/* 한 곳의 점수뿐이면 그 지도 이름을 적는다. 여러 곳을 합친 값처럼 보이지 않게. */}
-                {scoreLabel(sum)}{sum.confidence === 'low' && sum.totalReviews < 100 ? ', 리뷰 적음' : ''}
-              </span>
-            </p>
-          )}
-        </div>
       </header>
 
       {/* 가게가 바뀌면 본문을 새로 띄운다 — 스크롤을 맨 위로, 메모 칸도 그 가게 것으로. */}
-      <div key={place.placeId} ref={body} className="flex-1 overflow-y-auto overscroll-contain px-5 pb-6">
+      <div key={place.placeId} ref={body} className="flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
         {(place.closed || place.infoChanged) && (
           <Callout.Root tone="warning" className="mb-3" role="status">
             <Callout.Content>
@@ -214,16 +202,50 @@ export function PlaceSheet({
           </Callout.Root>
         )}
 
-        {status.text && (
-          <p className={`m-0 mb-3 text-[0.9375rem] font-bold ${STATE_CLASS[status.state]}`}>{status.text}</p>
-        )}
+        {/* 종합 평점과 그 근거. 막대가 없는 곳은 점수 대신 이유를 적는다. */}
+        <div className="flex items-center gap-4 py-2.5 border-y border-line-subtle">
+          <p className="m-0 shrink-0 w-[4.75rem]">
+            {sum.combined != null ? (
+              <>
+                <span className="block text-[2.5rem] font-extrabold leading-none text-primary-fg">{sum.combined.toFixed(1)}</span>
+                <span className="block mt-1 text-xs text-fg-muted">
+                  {/* 한 곳의 점수뿐이면 그 지도 이름을 적는다. 여러 곳을 합친 값처럼 보이지 않게. */}
+                  {scoreLabel(sum)}{sum.confidence === 'low' && sum.totalReviews < 100 ? ', 리뷰 적음' : ''}
+                </span>
+              </>
+            ) : <span className="block text-sm text-fg-muted">평점 없음</span>}
+          </p>
+          <ul className="flex-1 min-w-0 m-0 p-0 list-none grid gap-1" aria-label="지도별 평점">
+            {rows.map((row) => (
+              <li key={row.brand} className="grid grid-cols-[3.75rem_1fr_auto] items-center gap-x-2 text-sm">
+                <span className="text-fg">{row.name}</span>
+                <span aria-hidden="true" className="h-2 rounded-full bg-line-subtle overflow-hidden">
+                  <span className="block h-full origin-left bg-primary" style={{ transform: `scaleX(${(row.score ?? 0) / 5})` }} />
+                </span>
+                <span className={`min-w-[2.25rem] text-right ${row.score != null ? 'font-semibold text-fg' : 'text-fg-muted'}`}>
+                  {row.score?.toFixed(1) ?? (row.state === '비공개' ? '비공개' : '없음')}
+                </span>
+                {row.note && <span className="col-start-2 col-span-2 -mt-1 text-xs text-fg-muted">{row.note}</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
 
-        <div className="flex gap-2">
+        <dl className="m-0 py-2 grid grid-cols-[3.75rem_1fr] gap-x-2 gap-y-1 text-base">
+          <dt className="text-fg-muted">영업</dt>
+          <dd className={`m-0 font-bold ${status.text ? STATE_CLASS[status.state] : 'text-fg-muted'}`}>{status.text || '영업시간 모름'}</dd>
+          <dt className="text-fg-muted">주소</dt>
+          <dd className="m-0 font-semibold">{place.address || '모름'}</dd>
+        </dl>
+
+        <PlaceLinks place={place} />
+
+        <div className="flex gap-2 mt-2">
           <button
             type="button"
             onClick={() => onToggleVisit(place.placeId)}
             aria-pressed={Boolean(visit)}
-            className={visit ? SECONDARY : PRIMARY}
+            className={SECONDARY}
           >
             <Check className="w-[1.125rem] h-[1.125rem]" aria-hidden="true" />
             {visit ? `${visitDate(visit.at)}에 가 봤어요` : '가 봤어요'}
@@ -278,18 +300,6 @@ export function PlaceSheet({
         {rank && <p className="m-0 mt-2 text-sm text-fg-muted">카카오맵 {rank}</p>}
 
         <div className="mt-4">
-          <ul className="m-0 p-0 list-none" aria-label="지도별 평점">
-            {rows.map((row) => (
-              <li key={row.brand} className="flex items-center gap-2 min-h-10 border-t border-line-subtle text-sm">
-                <BrandDot brand={row.brand} size={18} />
-                <span className="text-fg">{row.name}</span>
-                <span className={`ml-auto tabular-nums ${row.score != null ? 'font-bold text-fg' : 'text-fg-muted'}`}>
-                  {row.score?.toFixed(1) ?? row.state}
-                </span>
-                {row.note && <span className="w-[8.5rem] text-right text-fg-muted tabular-nums">{row.note}</span>}
-              </li>
-            ))}
-          </ul>
           {(n?.blogs || k?.blogs) ? (
             <p className="m-0 mt-2 text-xs text-fg-muted tabular-nums">
               블로그 리뷰 {[n?.blogs && `네이버 ${formatCount(n.blogs)}개`, k?.blogs && `카카오맵 ${formatCount(k.blogs)}개`].filter(Boolean).join(', ')}
@@ -391,10 +401,6 @@ export function PlaceSheet({
           </Section>
         ) : null}
 
-        <Section icon={<MapPin className="w-4 h-4" />} title="주소와 지도 앱">
-          <p className="m-0 mb-3 text-sm text-fg">{place.address}</p>
-          <PlaceLinks place={place} />
-        </Section>
       </div>
     </div>
   );

@@ -19,7 +19,7 @@ interface Props {
 }
 
 const SELECT =
-  'flex-1 min-w-0 text-sm min-h-11 rounded-lg px-2 bg-surface text-fg ' +
+  'flex-1 min-w-0 text-sm min-h-11 rounded-[14px] px-2 bg-surface text-fg ' +
   'border border-line focus:outline-none focus-visible:outline focus-visible:outline-2 ' +
   'focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-40';
 
@@ -45,7 +45,7 @@ export function RegionPicker({ places, sido, sigungu, dong, onChange }: Props) {
 
   return (
     <div className="px-3 pb-2 border-b border-line-subtle shrink-0">
-      <div className="flex gap-1.5">
+      <div className="flex flex-wrap gap-1.5">
         <label className="sr-only" htmlFor="region-sido">시/도</label>
         <select
           id="region-sido"
@@ -86,7 +86,7 @@ export function RegionPicker({ places, sido, sigungu, dong, onChange }: Props) {
         <button
           type="button"
           onClick={() => onChange({ sido: '', sigungu: '', dong: '' })}
-          className="mt-1 min-h-9 px-1 text-xs font-medium text-primary-fg hover:underline rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="mt-1 min-h-11 px-1 text-sm font-medium text-primary-fg hover:underline rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           지역 선택 해제
         </button>

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
 import type { Place } from '../../types';
-import { groupOfPlace } from '../../lib/categories';
 import { levelForRadius } from '../../lib/geo';
 import { visibleCenterShift } from '../../lib/map-geometry';
 import type { KakaoObject, MapRuntime } from './types';
@@ -21,20 +20,21 @@ interface Options {
   onClearTransient: () => void;
 }
 
-/** 고른 가게의 핀. 다른 핀보다 크고 빨간 테두리다. 좌표가 원의 한가운데에 오게 CSS 로 맞춘다. */
-function selectedPin(place: Place): HTMLDivElement {
-  const group = groupOfPlace(place);
+/** 고른 가게의 이름표. 검은 바탕이고 좌표가 아래 점의 한가운데에 오게 CSS 로 맞춘다. */
+function selectedPin(place: Place, score: number | undefined): HTMLDivElement {
   const root = document.createElement('div');
   root.className = 'matpin-selected';
-  const icon = document.createElement('span');
-  icon.className = 'matpin-selected-icon';
-  icon.style.background = group.tint;
-  // 아이콘은 코드에 적힌 고정 SVG 다. 가게 이름은 아래에서 textContent 로만 넣는다.
-  icon.innerHTML = `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="${group.color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${group.icon}</svg>`;
+  const label = document.createElement('div');
+  label.className = 'matpin-selected-name';
   const name = document.createElement('span');
-  name.className = 'matpin-selected-name';
   name.textContent = place.name;
-  root.append(icon, name);
+  label.append(name);
+  if (score != null) {
+    const value = document.createElement('em');
+    value.textContent = score.toFixed(1);
+    label.append(value);
+  }
+  root.append(label);
   return root;
 }
 
@@ -45,6 +45,10 @@ export function usePlaceLayers(options: Options) {
   useEffect(() => {
     if (status === 'ready') runtime.dotLayerRef.current?.setVisible(visibleIds);
   }, [visibleIds, status, runtime]);
+
+  useEffect(() => {
+    if (status === 'ready') runtime.dotLayerRef.current?.setInsets({ top: topInset, bottom: bottomInset, left: leftInset });
+  }, [topInset, bottomInset, leftInset, status, runtime]);
 
   useEffect(() => {
     if (status === 'ready') runtime.dotLayerRef.current?.setScores(scores);
@@ -74,7 +78,7 @@ export function usePlaceLayers(options: Options) {
     options.onClearTransient();
     const position = new kakao.maps.LatLng(selectedPlace.lat, selectedPlace.lng);
     overlay.current = new kakao.maps.CustomOverlay({
-      position, content: selectedPin(selectedPlace), xAnchor: 0, yAnchor: 0, zIndex: 20, clickable: true,
+      position, content: selectedPin(selectedPlace, scores.get(selectedPlace.placeId)), xAnchor: 0, yAnchor: 0, zIndex: 20, clickable: true,
     });
     overlay.current.setMap(map);
     // 가게가 바뀔 때만 핀을 다시 만든다. 지도 이동은 아래 effect 가 맡는다.
@@ -85,6 +89,7 @@ export function usePlaceLayers(options: Options) {
   useEffect(() => {
     const kakao = runtime.kakaoRef.current;
     if (!kakao || !selectedPlace || status !== 'ready') return;
+    runtime.holdView.current = true;
     centerOn(new kakao.maps.LatLng(selectedPlace.lat, selectedPlace.lng));
   }, [selectedPlace, status, runtime, centerOn]);
 
@@ -92,6 +97,7 @@ export function usePlaceLayers(options: Options) {
     const kakao = runtime.kakaoRef.current;
     const map = runtime.mapRef.current;
     if (!kakao || !map || !focus) return;
+    runtime.holdView.current = false;
     runtime.circleRef.current?.setMap(null);
     runtime.circleRef.current = null;
     const center = new kakao.maps.LatLng(focus.lat, focus.lng);

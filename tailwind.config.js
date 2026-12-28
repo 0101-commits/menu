@@ -4,6 +4,8 @@ export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
+      // 글은 13px 밑으로 내려가지 않는다. rem 이라 「글자 크게」를 따라 커진다.
+      fontSize: { xs: ['0.8125rem', '1.125rem'], sm: ['0.9375rem', '1.375rem'] },
       // Tailwind preflight 가 html 의 font-family 를 이 값으로 박는다. 여기서 정해 주지 않으면
       // 기본값 ui-sans-serif/system-ui 가 남아 윈도우에서 맑은 고딕으로 떨어진다 —
       // SEED 는 --seed-font-family 를 선언만 하고 어느 요소에도 적용하지 않으므로,

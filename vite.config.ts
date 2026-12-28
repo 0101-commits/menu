@@ -39,7 +39,7 @@ export default defineConfig({
         // "이미 설치돼서 메뉴에 설치 대신 열기가 뜨는" 경우를 알아낸다. 주소는 매니페스트 기준 상대 경로.
         related_applications: [{ platform: 'webapp', url: 'manifest.webmanifest' }],
         background_color: '#f4f5f7',
-        theme_color: '#c8362a',
+        theme_color: '#0c7a4d',
         // 안드로이드(Chrome WebAPK·삼성 인터넷)는 PNG 192·512 가 없으면 설치를 안 띄운다.
         // SVG 만 있을 때 아이폰은 되고 갤럭시는 안 됐다. PNG 는 icon.svg 를 그대로 래스터화한 것,
         // maskable 은 둥근 모서리만 뺀 판(핀이 안전 영역 80% 원 안에 이미 들어간다).

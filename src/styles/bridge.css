@@ -1,7 +1,7 @@
 /* 맛핀 디자인 브리지 — 색을 바꾸려면 이 파일 한 곳만 본다.
  *
  * 두 가지를 한다.
- *   1) SEED 의 carrot(당근 주황) 팔레트를 맛핀 핀 레드로 덮는다.
+ *   1) SEED 의 carrot(당근 주황) 팔레트를 맛핀 초록으로 덮는다.
  *      SEED 의 브랜드 시맨틱 토큰(bg-brand-solid, fg-brand, stroke-brand-*)이
  *      전부 이 팔레트를 가리키므로, 팔레트만 갈면 브랜드 전체가 따라온다.
  *   2) SEED 시맨틱 토큰에 앱 이름을 붙인다. 컴포넌트는 --matpin-* 만 쓰고
@@ -10,11 +10,9 @@
  * 팔레트 선택자는 SEED 원본보다 특이성을 한 단계 높여 로드 순서와 무관하게 이기도록 했다.
  * 자세한 이유는 아래 라이트 블록 주석 참고.
  *
- * 핀 레드 #c8362a 를 고른 이유
- *   - 카카오 지도 타일의 물·도로·지하철이 파랑 계열이라 기존 blue-600 은 선택 상태가 묻힌다
- *   - SEED 기본 주황은 당근 브랜드로 읽힌다
- *   - 카드 안의 네이버(초록)·카카오(노랑)·구글(파랑) 버튼과 겹치지 않는다
- *   - 흰 글자 대비 5.2:1 로 본문 기준 WCAG AA 를 넘는다
+ * 강조색 초록 #0c7a4d (디자인 「조용한 지도」, 2026-12)
+ *   - 화면의 색은 검정 글자, 흰 바탕, 이 초록 하나다. 평점 숫자, 지도 점, 가장 큰 버튼에 쓴다.
+ *   - 흰 글자 대비 5.3:1 로 본문 기준 WCAG AA 를 넘는다.
  */
 
 /* ---------- 라이트 ---------- */
@@ -24,32 +22,32 @@
 :root[data-seed],
 :root[data-seed][data-seed-color-mode="system"][data-seed-user-color-scheme="light"],
 :root[data-seed][data-seed-color-mode="light-only"] {
-  --seed-color-palette-carrot-100: #fdf1ef;
-  --seed-color-palette-carrot-200: #fbe2de;
-  --seed-color-palette-carrot-300: #f6c7c0;
-  --seed-color-palette-carrot-400: #eda297;
-  --seed-color-palette-carrot-500: #dd6d5f;
-  --seed-color-palette-carrot-600: #c8362a;
-  --seed-color-palette-carrot-700: #ac2a20;
-  --seed-color-palette-carrot-800: #8c2019;
-  --seed-color-palette-carrot-900: #661711;
-  --seed-color-palette-carrot-1000: #3a0d09;
+  --seed-color-palette-carrot-100: #eaf5ef;
+  --seed-color-palette-carrot-200: #d5ebdf;
+  --seed-color-palette-carrot-300: #aad7bf;
+  --seed-color-palette-carrot-400: #71bd98;
+  --seed-color-palette-carrot-500: #2f9a6d;
+  --seed-color-palette-carrot-600: #0c7a4d;
+  --seed-color-palette-carrot-700: #096640;
+  --seed-color-palette-carrot-800: #075133;
+  --seed-color-palette-carrot-900: #053b25;
+  --seed-color-palette-carrot-1000: #032418;
 }
 
 /* ---------- 다크 ---------- */
 /* SEED 의 다크 램프는 방향이 뒤집힌다. 낮은 단계가 배경에 가깝고 높은 단계가 밝다. */
 :root[data-seed][data-seed-color-mode="system"][data-seed-user-color-scheme="dark"],
 :root[data-seed][data-seed-color-mode="dark-only"] {
-  --seed-color-palette-carrot-100: #2e1f1d;
-  --seed-color-palette-carrot-200: #452320;
-  --seed-color-palette-carrot-300: #632c26;
-  --seed-color-palette-carrot-400: #85342b;
-  --seed-color-palette-carrot-500: #a83e33;
-  --seed-color-palette-carrot-600: #d1594a;
-  --seed-color-palette-carrot-700: #ff8a72;
-  --seed-color-palette-carrot-800: #ffb3a3;
-  --seed-color-palette-carrot-900: #f0d3cc;
-  --seed-color-palette-carrot-1000: #f7efed;
+  --seed-color-palette-carrot-100: #15291f;
+  --seed-color-palette-carrot-200: #1a3a2b;
+  --seed-color-palette-carrot-300: #21503a;
+  --seed-color-palette-carrot-400: #2a6a4c;
+  --seed-color-palette-carrot-500: #35865f;
+  --seed-color-palette-carrot-600: #4dbf8a;
+  --seed-color-palette-carrot-700: #79d6a9;
+  --seed-color-palette-carrot-800: #a4e5c5;
+  --seed-color-palette-carrot-900: #cdf0df;
+  --seed-color-palette-carrot-1000: #eaf7f0;
 }
 
 /* ---------- 앱 시맨틱 ---------- */
@@ -96,8 +94,18 @@
 
   /* 영업 상태. 브랜드색이 아니라 의미색이라 따로 둔다.
    * 핀 레드와 섞이면 "선택됨" 과 "곧 마감" 이 같은 신호로 읽힌다. */
-  --matpin-open: #1f7a4d;
-  --matpin-closing: #9a6700;
+  --matpin-open: #0c7a4d;
+  --matpin-closing: #8a5c00;
+
+  /* 지도 위에 그리는 것. 지도 타일은 늘 밝아서 다크에서도 같은 값이다. */
+  --matpin-map-ink: #1b1d1f;
+  --matpin-map-go: #0c7a4d;
+  --matpin-map-go-on-ink: #8fe0b8;
+  --matpin-map-paper: #ffffff;
+  --matpin-map-me: #1f6fd6;
+  --matpin-map-shadow: rgba(20, 24, 28, 0.22);
+  --matpin-shadow: 0 1px 6px rgba(20, 24, 28, 0.16);
+  --matpin-font: "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
 }
 
 /* 다크에서는 같은 의미색을 밝은 쪽으로 옮긴다. 어두운 표면 위에서 대비가 안 나온다. */
@@ -115,7 +123,16 @@
  * 800 을 쓰면 muted 와 같은 색이 되어 위계가 사라지므로 그 사이 값을 직접 잡는다. */
 :root[data-seed][data-seed-color-mode="system"][data-seed-user-color-scheme="light"],
 :root[data-seed][data-seed-color-mode="light-only"] {
-  --matpin-fg-subtle: #6b7280; /* 흰 배경에서 4.83:1 */
+  --matpin-fg: #1b1d1f;
+  --matpin-fg-muted: #5d636b;
+  --matpin-fg-subtle: #5d636b;
+  --matpin-fg-placeholder: #5d636b;
+  --matpin-surface: #ffffff;
+  --matpin-surface-raised: #ffffff;
+  --matpin-surface-fill: #f3f5f6;
+  --matpin-line: #dfe2e5;
+  --matpin-line-subtle: #e8eaec;
+  --matpin-line-strong: #cdd2d7;
 }
 
 /* 지도 타일은 카카오 SDK 가 그리므로 항상 밝다.

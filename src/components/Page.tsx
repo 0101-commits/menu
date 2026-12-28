@@ -16,7 +16,7 @@ export function Page({ title, onBack, desktop, hidden, children }: {
       aria-label={title}
       hidden={hidden}
       className={`${hidden ? '' : 'flex'} flex-col bg-surface text-fg ${
-        desktop ? 'absolute left-4 top-4 bottom-4 z-30 w-96 rounded-2xl shadow-2xl overflow-hidden' : 'fixed inset-0 z-40'
+        desktop ? 'absolute left-0 top-0 bottom-0 z-30 w-[400px] border-r border-line overflow-hidden' : 'fixed inset-0 z-40'
       }`}
       style={desktop ? undefined : { paddingTop: 'env(safe-area-inset-top)' }}
     >
@@ -24,7 +24,7 @@ export function Page({ title, onBack, desktop, hidden, children }: {
         <button type="button" onClick={onBack} aria-label="지도로 돌아가기" className={ICON_BUTTON}>
           <ArrowLeft className="w-[1.375rem] h-[1.375rem]" aria-hidden="true" />
         </button>
-        <h2 ref={heading} tabIndex={-1} className="m-0 text-[1.0625rem] font-bold outline-none">{title}</h2>
+        <h2 ref={heading} tabIndex={-1} className="m-0 text-xl font-extrabold tracking-tight outline-none">{title}</h2>
       </header>
       {children}
     </section>

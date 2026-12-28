@@ -15,4 +15,6 @@ export interface MapRuntime {
   dotLayerRef: MutableRefObject<DotLayer | null>;
   circleRef: MutableRefObject<KakaoObject | null>;
   suppressClick: MutableRefObject<boolean>;
+  /** 가게를 고르느라 지도를 옮긴 뒤. 손으로 옮기거나 다른 곳으로 보낼 때까지 목록을 그대로 둔다. */
+  holdView: MutableRefObject<boolean>;
 }

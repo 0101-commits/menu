@@ -50,13 +50,13 @@ export function validateVisits(value: unknown): Visits {
   const out: Visits = {};
   for (const [placeId, raw] of Object.entries(value)) {
     if (!placeId.trim() || !isRecord(raw) || typeof raw.at !== 'string' || !Number.isFinite(Date.parse(raw.at))) {
-      throw new Error('방문 기록 파일의 내용이 올바르지 않습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.');
+      throw new Error('방문 기록 파일의 내용이 올바르지 않아요. 맛핀에서 내보낸 파일인지 확인해 주세요.');
     }
     if (raw.note != null && typeof raw.note !== 'string') {
-      throw new Error('메모 형식이 올바르지 않습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.');
+      throw new Error('메모 형식이 올바르지 않아요. 맛핀에서 내보낸 파일인지 확인해 주세요.');
     }
     if (raw.verdict != null && !VERDICTS.includes(raw.verdict as Verdict)) {
-      throw new Error('평가 형식이 올바르지 않습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.');
+      throw new Error('평가 형식이 올바르지 않아요. 맛핀에서 내보낸 파일인지 확인해 주세요.');
     }
     out[placeId] = {
       at: new Date(raw.at).toISOString(),
@@ -70,7 +70,7 @@ export function validateVisits(value: unknown): Visits {
 export function parseVisitsJson(text: string): Visits {
   if (new Blob([text]).size > MAX_IMPORT_BYTES) throw new Error('방문 기록 파일 용량이 너무 큽니다. 맛핀에서 내보낸 파일인지 확인해 주세요.');
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { throw new Error('파일을 읽지 못했습니다. 맛핀에서 내보낸 파일인지 확인해 주세요.'); }
+  try { parsed = JSON.parse(text); } catch { throw new Error('파일을 읽지 못했어요. 맛핀에서 내보낸 파일인지 확인해 주세요.'); }
   if (isRecord(parsed) && parsed.kind === FILE_KIND) {
     if (typeof parsed.version !== 'number' || !SUPPORTED_VERSIONS.includes(parsed.version)) throw new Error('지원하지 않는 방문 기록 파일 버전입니다.');
     return validateVisits(parsed.visits);
@@ -233,7 +233,7 @@ export function useVisits() {
   const importJson = useCallback((text: string): ImportSummary => {
     const incoming = parseVisitsJson(text);
     const merged = mergeVisits(read(), incoming);
-    if (!write(merged.visits)) throw new Error('브라우저에 방문 기록을 저장하지 못했습니다.');
+    if (!write(merged.visits)) throw new Error('브라우저에 방문 기록을 저장하지 못했어요.');
     setVisits(merged.visits);
     return merged.summary;
   }, []);
