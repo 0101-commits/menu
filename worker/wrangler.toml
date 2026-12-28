@@ -44,11 +44,11 @@ compatibility_date = "2026-09-01"
 ALLOWED_ORIGINS = "https://matpin.pages.dev,https://0101-commits.github.io,http://localhost:5173"
 
 # 구글 하루 상한. **온디맨드와 롤링 갱신이 이 한 개를 나눠 쓴다.**
-# 33 × 30일 = 990 으로 무료 한도(월 1,000) 안이다.
+# 32 × 31일 = 992 로 무료 한도(월 1,000) 안이다. 0 이면 구글을 부르지 않는다.
 # cron 은 18:30 UTC 에 돌아 그날 남은 몫만 쓴다 — 사용자가 먼저, 갱신이 나중이다.
-# 다만 KV 카운터는 동시 요청에서 정확하지 않다. 요금의 진짜 상한은
+# 셈은 아래 Durable Object(QUOTA)가 정확히 한다. 그래도 요금의 진짜 상한은
 # Google Cloud 콘솔 > API 및 서비스 > 할당량에서 Place Details 일일 한도로 걸어야 한다.
-DAILY_GOOGLE_LIMIT = "33"
+DAILY_GOOGLE_LIMIT = "32"
 DAILY_REFRESH = "33"
 # 며칠 지난 값을 "낡았다" 로 볼지. 본 순간 갱신의 기준이다.
 REFRESH_AFTER_DAYS = "30"
@@ -56,10 +56,24 @@ REFRESH_AFTER_DAYS = "30"
 VIEW_REFRESH_MAX = "5"
 DAILY_NAVER_LIMIT = "500"
 DAILY_KAKAO_LIMIT = "500"
+# 이 워커가 하루에 쓸 KV 몫(읽기, 결과 보관).
+# 구글 평점순 정렬 한 번이 약 3,500번 읽는다. 넘으면 그날은 저장된 평점 일부가 안 보이거나 보관만 쉰다.
+DAILY_KV_READS = "30000"
+DAILY_KV_WRITES = "100"
 
 [[kv_namespaces]]
 binding = "RATINGS"
 id = "d4619543152c40e8b9107f85abc83712"
+
+# 하루 몫을 세는 한곳(quota.js QuotaCounter). 무료 요금제는 SQLite 저장 클래스만 된다(new_sqlite_classes).
+# migrations 줄은 지우거나 tag 를 고치지 않는다. 클래스가 바뀌면 새 tag 를 아래에 더한다.
+[[durable_objects.bindings]]
+name = "QUOTA"
+class_name = "QuotaCounter"
+
+[[migrations]]
+tag = "v1-quota"
+new_sqlite_classes = ["QuotaCounter"]
 
 # IP 마다 분당 상한(index.js overRate). Origin 헤더는 꾸밀 수 있어 그것만으로는 하루 몫을 못 지킨다.
 #   MISS_LIMIT: 캐시에 없어 네이버·카카오·구글을 부르는 요청 — 사람이 가게를 하나씩 여는 속도면 넉넉하다

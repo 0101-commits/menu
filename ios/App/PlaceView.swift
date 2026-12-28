@@ -67,7 +67,7 @@ struct PlaceView: View {
 
     private func link(_ source: Source, _ address: String) -> some View {
         Button {
-            if let u = URL(string: address) { openURL(u) }
+            if let u = URL(string: address), u.scheme == "https" { openURL(u) } // 가게 자료의 주소는 웹 주소만 연다
         } label: {
             HStack(spacing: 6) {
                 Circle().fill(Theme.brand(source)).frame(width: 10, height: 10)

@@ -54,10 +54,8 @@ jobs:
         with:
           node-version: 24
           check-latest: true
-          cache: npm
 
-      - run: npm ci
-
+      # npm ci 는 하지 않는다. 아래 스크립트는 node 기본 기능만 쓴다.
       - name: 키 확인
         env:
           GOOGLE_KEY: ${{ secrets.GOOGLE_PLACES_KEY }}

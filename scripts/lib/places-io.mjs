@@ -59,6 +59,10 @@ export function writeJson(file, data, pretty = false) {
   fs.writeFileSync(file, JSON.stringify(data, null, pretty ? 2 : 0));
 }
 
+/** 바깥에서 온 글자를 한 줄로 만든다. 줄바꿈·제어 글자와 이어진 공백은 공백 하나로 바꾼다. 글자가 아니면 그대로 둔다. */
+export const cleanText = (v) =>
+  typeof v === 'string' ? v.replace(/[\s\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim() : v;
+
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // 인자 파싱. --key=value 와 --flag 둘 다 받는다.
