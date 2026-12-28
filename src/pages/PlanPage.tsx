@@ -9,6 +9,7 @@ import { geocodePlace } from '../lib/kakao';
 import { PLAN_SITUATIONS, dayLabel, findPlan, isOpenAt, planDate, timeLabel } from '../lib/plan';
 import { summarize } from '../lib/rating';
 import type { SituationKey } from '../lib/situations';
+import { FoodTile } from '../components/FoodTile';
 import { Page } from '../components/Page';
 import { PlaceCard } from '../components/PlaceCard';
 import { FIELD, PRIMARY, SECONDARY, TEXT_BUTTON, chip } from '../components/ui';
@@ -118,10 +119,10 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
   return (
     <Page title="약속 장소 찾기" {...page}>
       <div className="flex-1 overflow-y-auto overscroll-contain pb-8">
-        <form className="px-4 grid gap-3" onSubmit={(e) => { e.preventDefault(); void search(); }}>
+        <form className="px-5 grid gap-3" onSubmit={(e) => { e.preventDefault(); void search(); }}>
           <label className="grid gap-1 text-sm font-medium text-fg-muted">
-            어디서 (비워 두면 보고 있는 지도)
-            <input className={FIELD} value={where} onChange={(e) => setWhere(e.target.value)} placeholder="예: 성수역" enterKeyHint="search" />
+            어디서
+            <input className={FIELD} value={where} onChange={(e) => setWhere(e.target.value)} placeholder="성수역 (비워 두면 보고 있는 지도)" enterKeyHint="search" />
           </label>
           <div className="grid grid-cols-2 gap-2">
             <label className="grid gap-1 text-sm font-medium text-fg-muted">
@@ -144,23 +145,23 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
           </div>
           {notice && <p className="m-0 text-sm text-[var(--matpin-closing)]" role="alert">{notice}</p>}
           <button type="submit" disabled={busy} className={PRIMARY}>
-            {busy && <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}찾기
+            {busy && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}찾기
           </button>
         </form>
 
         {query && result && (
-          <div className="px-4 pt-6" aria-live="polite">
-            <h3 className="m-0 text-xl font-extrabold leading-snug tracking-tight">
+          <div className="px-5 pt-6" aria-live="polite">
+            <h3 className="m-0 text-[1.375rem] font-bold leading-snug tracking-tight">
               {query.label} {query.radius / 1000}km 안, {dayLabel(now, query.day)} {timeLabel(query.minutes)}에<br />
               {result.places.length > 0
-                ? `${keyword ? `「${keyword.label}」 키워드가 있는` : '영업하는'} ${result.places.length}곳`
-                : keyword && result.withoutSituation > 0 ? `「${keyword.label}」 키워드가 있는 곳이 없어요` : '영업하는 곳이 없어요'}
+                ? `${keyword ? `「${keyword.label}」로 꼽힌` : '영업하는'} ${result.places.length}곳`
+                : keyword && result.withoutSituation > 0 ? `「${keyword.label}」로 꼽힌 곳이 없어요` : '영업하는 곳이 없어요'}
             </h3>
             {result.places.length === 0 && (
               <div className="mt-3 grid gap-2">
                 {result.alternatives.map((alt) => (
                   <button key={alt.key} type="button" onClick={() => change({ situation: alt.key })} className="flex justify-between items-center min-h-12 border-b border-line-subtle text-left font-semibold">
-                    「{alt.label}」 조건으로 바꾸기<span className="font-normal text-fg-muted">{alt.count}곳</span>
+                    「{alt.label}」로 바꾸기<span className="font-normal text-fg-muted">{alt.count}곳</span>
                   </button>
                 ))}
                 {query.situation && result.withoutSituation > 0 && (
@@ -175,15 +176,16 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
         )}
 
         {table.length > 0 && (
-          <div className="px-4 pt-5">
-            {!query && <h3 className="m-0 mb-2 text-lg font-extrabold">담은 후보 {candidates.length}곳</h3>}
+          <div className="px-5 pt-5">
+            {!query && <h3 className="m-0 mb-2 text-[1.0625rem] font-bold">담은 후보 {candidates.length}곳</h3>}
             <table className="w-full table-fixed border-collapse text-sm">
               <thead>
                 <tr>
                   <th className="w-[4.75rem]"><span className="sr-only">항목</span></th>
                   {table.map((p) => (
                     <th key={p.placeId} scope="col" className="align-top p-1 font-normal">
-                      <button type="button" onClick={() => onOpenPlace(p, table)} className="w-full grid justify-items-center gap-1 rounded-[14px] p-1 min-h-11 hover:bg-surface-pressed">
+                      <button type="button" onClick={() => onOpenPlace(p, table)} className="w-full grid justify-items-center gap-1 rounded-xl p-1 hover:bg-surface-pressed">
+                        <FoodTile place={p} size={40} />
                         <span className="font-bold text-fg leading-tight line-clamp-2 break-keep">{p.name}</span>
                       </button>
                     </th>
@@ -227,13 +229,13 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
 
         {rest.length > 0 && (
           <section className="pt-6">
-            <h3 className="m-0 px-4 text-lg font-extrabold">다른 곳 고르기</h3>
+            <h3 className="m-0 px-5 text-[1.0625rem] font-bold">다른 곳 고르기</h3>
             <ul className="m-0 p-0 list-none">
               {rest.slice(0, 20).map((p) => (
                 <PlaceCard
                   key={p.placeId} place={p} ratings={ratings[p.placeId]} means={means} showGoogle={showGoogle}
                   distanceKm={distanceOf(p) ?? undefined} visited={Boolean(visits[p.placeId])} verdict={visits[p.placeId]?.verdict} onDetail={(v) => onOpenPlace(v, pool)}
-                  action={<button type="button" className={`${TEXT_BUTTON} ml-2 mb-1`} onClick={() => putInTable(p)} aria-label={`${p.name} 표에 넣기`}>표에 넣기</button>}
+                  action={<button type="button" className={`${TEXT_BUTTON} ml-[4.25rem] mb-1`} onClick={() => putInTable(p)} aria-label={`${p.name} 표에 넣기`}>표에 넣기</button>}
                 />
               ))}
             </ul>

@@ -15,7 +15,7 @@ describe('visit file', () => {
   });
 
   it('날짜와 메모 타입을 검증한다', () => {
-    expect(() => validateVisits({ a: { at: 'not-a-date' } })).toThrow('올바르지 않아요');
+    expect(() => validateVisits({ a: { at: 'not-a-date' } })).toThrow('올바르지 않습니다');
     expect(() => validateVisits({ a: { at: oldVisit.at, note: 3 } })).toThrow('메모 형식');
   });
 

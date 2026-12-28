@@ -21,7 +21,7 @@ interface Props {
 function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <section className="py-3 border-b border-line-subtle last:border-0">
-      <h3 className="m-0 mb-2 text-base font-bold text-fg">{title}</h3>
+      <h3 className="m-0 mb-2 text-sm font-bold text-fg">{title}</h3>
       <div role="group" aria-label={title} className="flex flex-wrap gap-2">{children}</div>
       {note && <p className="m-0 mt-2 text-xs text-fg-muted">{note}</p>}
     </section>
@@ -69,7 +69,7 @@ export function FilterSheet({ open, onClose, search, places, discover, onDiscove
           Toggle(`${c.label} ${c.count.toLocaleString()}`, c.on, () => search.toggleSituation(c.key), !c.on && c.count === 0))}
       </Group>
       <section className="pt-3">
-        <h3 className="m-0 mb-2 text-base font-bold text-fg">지역</h3>
+        <h3 className="m-0 mb-2 text-sm font-bold text-fg">지역</h3>
         <div className="-mx-3"><RegionPicker places={places} {...search.region} onChange={search.setRegion} /></div>
       </section>
       <Group title="지도">
