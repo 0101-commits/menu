@@ -50,7 +50,8 @@
       window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__matpinInstall = e; });
     </script>
 
-    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=489abbeb60a4ef5ff58d960dcaeecb4e&libraries=services"></script>
+    <!-- defer: 지도가 첫 화면을 막지 않게 한다. 앱(module)은 이 뒤에 실행되므로 순서는 그대로다. -->
+    <script defer src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=489abbeb60a4ef5ff58d960dcaeecb4e&libraries=services"></script>
   </head>
   <body>
     <div id="root"></div>

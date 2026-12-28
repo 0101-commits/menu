@@ -93,6 +93,7 @@ function BusyChart({ busy }: { busy: NonNullable<PlaceDetails['busy']> }) {
 export function PlaceSheet({
   place, ratings, details, means, googleEnabled, distanceKm, highlight, candidate, onToggleCandidate, onClose, visit, onToggleVisit, onNote, onVerdict, nav,
 }: Props) {
+  const menus = details?.menus ?? ratings?.menus;
   // 좌우로 밀어 목록의 이전·다음 가게로(카카오맵 6.28 「장소 패널 좌우 넘기기」).
   // 밀리는 동안 본문을 손가락을 따라 조금 움직여 넘어간다는 걸 보여 준다 — 매 움직임마다
   // 다시 그리지 않도록 상태 대신 ref 와 style 을 직접 만진다.
@@ -358,10 +359,10 @@ export function PlaceSheet({
 
         {details?.busy && <BusyChart busy={details.busy} />}
 
-        {ratings?.menus?.length ? (
+        {menus?.length ? (
           <Section icon={<UtensilsCrossed className="w-4 h-4" />} title="대표 메뉴">
             <ul className="m-0 p-0 list-none grid gap-1">
-              {ratings.menus.map((m, i) => (
+              {menus.map((m, i) => (
                 <li key={i} className="flex items-baseline justify-between gap-3 text-sm">
                   <span className="text-fg truncate">{m.name}</span>
                   <span className="text-fg-muted tabular-nums shrink-0">

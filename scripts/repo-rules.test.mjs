@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { splitMenus } from './split-data.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SRC = process.env.REPO_SRC || ROOT; // 다른 판의 소스를 같은 시험으로 돌려 볼 때
@@ -99,7 +100,7 @@ test('쿠키·키를 쓰는 단계는 외부 설치 파일보다 먼저 돌고, 
 });
 
 test('배포: 설치·빌드 작업에는 배포 키와 쓰기 권한이 없다', () => {
-  const yml = workflow('deploy');
+  const yml = workflow('deploy').replace(/\r\n/g, '\n');
   const head = yml.slice(0, yml.indexOf('\njobs:'));
   assert.doesNotMatch(head, /: write/);
   const jobs = yml.slice(yml.indexOf('\njobs:')).split(/\n(?= {2}[\w-]+:\n)/).slice(1);
@@ -107,6 +108,15 @@ test('배포: 설치·빌드 작업에는 배포 키와 쓰기 권한이 없다'
   assert.equal(install.length, 1);
   assert.doesNotMatch(install[0], /secrets\.|: write/);
   for (const j of jobs.filter((x) => /: write/.test(x))) assert.match(j, /actions\/deploy-pages@/);
+});
+
+test('배포본 자료: 첫 화면 메뉴는 하나, 전체 메뉴는 상세로 옮긴다', () => {
+  const a = { name: '가' }, b = { name: '나', price: 9000 };
+  const src = { 1: { score: 4, menus: [a, b] }, 2: { menus: [a] }, 3: { score: 3 }, 4: { menus: [a, a] } };
+  const out = splitMenus(src, { 1: { busy: 1 }, 9: { ai: 1 } });
+  assert.deepEqual(out.ratings, { 1: { score: 4, menus: [b] }, 2: { menus: [a] }, 3: { score: 3 }, 4: { menus: [a] } });
+  assert.deepEqual(out.details, { 1: { busy: 1, menus: [a, b] }, 4: { menus: [a, a] }, 9: { ai: 1 } });
+  assert.equal(src[1].menus.length, 2);
 });
 
 const checkCsp = (dir) => spawnSync(process.execPath, [join(SRC, 'scripts/csp-check.mjs'), dir], { encoding: 'utf8' });
