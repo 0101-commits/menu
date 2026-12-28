@@ -20,7 +20,8 @@ export function loadPlaces(): Promise<Place[]> {
 
 /** 평점은 없어도 목록·지도·검색이 살아 있어야 한다. */
 export async function loadRatings(): Promise<RatingsMap> {
-  try { return await getJson<RatingsMap>('data/ratings.json'); }
+  // 배포본에는 메뉴를 하나만 남긴 가벼운 파일이 있다(scripts/split-data.mjs). 개발 서버에는 없다.
+  try { return await getJson<RatingsMap>(import.meta.env.PROD ? 'data/ratings-lite.json' : 'data/ratings.json'); }
   catch { return {}; }
 }
 

@@ -104,6 +104,8 @@ export interface PlaceDetails {
   ai?: { title: string; points: string[] };
   /** 시간대별 방문, 일주일 평균. from = 첫 시각(0~23), v = 가장 붐비는 때 대비 0~100. */
   busy?: { from: number; v: number[] };
+  /** 대표 메뉴 전체. 배포본에서만 있다(scripts/split-data.mjs). 없으면 Ratings.menus 를 쓴다. */
+  menus?: Ratings['menus'];
 }
 
 export type DetailsMap = Record<string, PlaceDetails>;
