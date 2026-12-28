@@ -133,6 +133,8 @@ export function DataPanel({ open, onClose, meta, openCount, visitCount, onExport
 
   const data = meta.status === 'ready' ? meta.data : null;
   const staleDays = data ? favoritesStaleDays(data) : null;
+  // 폐업 표시는 즐겨찾기와 평점 양쪽에서 온다. 화면에서 실제로 뺀 수를 적어야 위의 두 줄과 맞는다.
+  const closedCount = !data ? 0 : openCount != null ? Math.max(0, data.places.total - openCount) : data.places.closed ?? 0;
 
   return (
     <div
@@ -199,18 +201,13 @@ export function DataPanel({ open, onClose, meta, openCount, visitCount, onExport
                 <dt className="text-fg-muted">구글 장소 연결</dt><dd className="m-0 tabular-nums">{coverage(data.places.withGoogleId, data.places.total)}</dd>
                 <dt className="text-fg-muted">영업시간</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withHours, data.places.total)}</dd>
                 <dt className="text-fg-muted">메뉴</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withMenus, data.places.total)}</dd>
-                {(data.places.closed ?? 0) > 0 && (
-                  <><dt className="text-fg-muted">네이버 폐업 표시</dt><dd className="m-0 tabular-nums">{data.places.closed!.toLocaleString()}곳</dd></>
+                {closedCount > 0 && (
+                  <><dt className="text-fg-muted">폐업 표시</dt><dd className="m-0 tabular-nums">{closedCount.toLocaleString()}곳</dd></>
                 )}
                 {(data.places.infoChanged ?? 0) > 0 && (
                   <><dt className="text-fg-muted">네이버 정보 변경 표시</dt><dd className="m-0 tabular-nums">{data.places.infoChanged!.toLocaleString()}곳</dd></>
                 )}
               </dl>
-            )}
-            {data && openCount != null && openCount < data.places.total && (
-              <p className="m-0 mt-2 text-xs text-fg-muted">
-                뺀 {(data.places.total - openCount).toLocaleString()}곳에는 네이버 폐업 표시가 있는 곳과 평점을 받을 때 폐업으로 확인한 곳이 함께 들어 있어요.
-              </p>
             )}
             <p className="m-0 mt-3 flex items-center gap-1.5 text-xs text-fg-muted" role="status">
               {health === 'loading' ? '평점 조회 기능 확인 중' : health === 'error' ? (
