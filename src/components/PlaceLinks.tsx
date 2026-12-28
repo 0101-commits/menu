@@ -1,5 +1,5 @@
 import type { Place } from '../types';
-import { BrandDot } from './BrandDot';
+import { PRIMARY, SECONDARY } from './ui';
 
 // 네이버·카카오·구글 지도로 보내는 버튼 묶음.
 //
@@ -19,29 +19,16 @@ function googleUrl(place: Place) {
     : `https://www.google.com/maps/search/${encodeURIComponent(place.name)}/@${place.lat},${place.lng},17z`;
 }
 
-// 사이드바가 좁을 때(모바일 320px) 세 버튼이 한 줄에 들어가야 한다.
-// 여유를 주지 않으면 "네이 / 버" 처럼 글자가 쪼개진다.
-const LINK_CLASS =
-  'flex items-center justify-center gap-1 flex-1 min-w-0 min-h-11 px-1.5 rounded-lg ' +
-  'bg-surface-fill hover:bg-surface-pressed transition-colors ' +
-  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-
+/** 가장 큰 버튼은 네이버. 저장한 곳이 네이버 즐겨찾기라 상세 정보가 가장 많다. */
 export function PlaceLinks({ place }: { place: Place }) {
   const stop = (e: React.MouseEvent) => e.stopPropagation();
   return (
-    <div className="flex gap-2">
-      <a href={place.naverUrl} target="_blank" rel="noopener noreferrer" onClick={stop} className={LINK_CLASS}>
-        <BrandDot brand="naver" />
-        <span className="text-xs font-medium text-fg whitespace-nowrap">네이버</span>
+    <div className="grid grid-cols-2 gap-2">
+      <a href={place.naverUrl} target="_blank" rel="noopener noreferrer" onClick={stop} className={`${PRIMARY} col-span-2`}>
+        네이버 지도에서 열기
       </a>
-      <a href={kakaoUrl(place)} target="_blank" rel="noopener noreferrer" onClick={stop} className={LINK_CLASS}>
-        <BrandDot brand="kakao" />
-        <span className="text-xs font-medium text-fg whitespace-nowrap">카카오</span>
-      </a>
-      <a href={googleUrl(place)} target="_blank" rel="noopener noreferrer" onClick={stop} className={LINK_CLASS}>
-        <BrandDot brand="google" />
-        <span className="text-xs font-medium text-fg whitespace-nowrap">구글</span>
-      </a>
+      <a href={kakaoUrl(place)} target="_blank" rel="noopener noreferrer" onClick={stop} className={SECONDARY}>카카오맵</a>
+      <a href={googleUrl(place)} target="_blank" rel="noopener noreferrer" onClick={stop} className={SECONDARY}>구글 지도</a>
     </div>
   );
 }

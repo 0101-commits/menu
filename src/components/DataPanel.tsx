@@ -11,6 +11,8 @@ interface Props {
   open: boolean;
   onClose: () => void;
   meta: MetaState;
+  /** 지도와 저장 목록에서 보는 곳(폐업 제외) */
+  openCount?: number;
   visitCount: number;
   onExport: () => void;
   onImport: (text: string) => ImportSummary;
@@ -20,7 +22,7 @@ function readTextFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ''));
-    reader.onerror = () => reject(new Error('방문 기록 파일을 읽지 못했습니다. 맛핀에서 저장한 파일인지 확인한 뒤 다시 선택해 주세요.'));
+    reader.onerror = () => reject(new Error('방문 기록 파일을 읽지 못했어요. 맛핀에서 저장한 파일인지 확인한 뒤 다시 선택해 주세요.'));
     reader.readAsText(file);
   });
 }
@@ -39,15 +41,15 @@ function InstallSection() {
       <h3 id="install-title" className="m-0 flex items-center gap-1.5 text-sm font-bold">
         <Smartphone className="w-4 h-4" aria-hidden="true" />앱으로 설치
       </h3>
-      {state === 'standalone' && <p className="m-0 mt-1 text-xs text-fg-muted">설치한 앱으로 열려 있습니다.</p>}
-      {state === 'installed' && <p className="m-0 mt-1 text-xs text-fg-muted" role="status">설치했습니다. 홈 화면의 맛핀 아이콘으로 여세요.</p>}
+      {state === 'standalone' && <p className="m-0 mt-1 text-xs text-fg-muted">설치한 앱으로 열려 있어요.</p>}
+      {state === 'installed' && <p className="m-0 mt-1 text-xs text-fg-muted" role="status">설치했어요. 홈 화면의 맛핀 아이콘으로 여세요.</p>}
       {state === 'ready' && (
         <>
-          <p className="m-0 mt-1 text-xs text-fg-muted">홈 화면에 아이콘이 생기고 주소창 없이 앱처럼 열립니다.</p>
+          <p className="m-0 mt-1 text-xs text-fg-muted">홈 화면에 아이콘이 생기고 주소창 없이 앱처럼 열려요.</p>
           <button
             type="button"
             onClick={() => { void promptInstall().then((outcome) => setDeclined(outcome === 'dismissed')); }}
-            className="mt-3 w-full inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-primary text-on-primary text-sm font-semibold hover:bg-primary-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="mt-3 w-full inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-[14px] bg-primary text-on-primary text-sm font-semibold hover:bg-primary-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Download className="w-4 h-4" aria-hidden="true" />지금 설치
           </button>
@@ -56,16 +58,16 @@ function InstallSection() {
       {state === 'unavailable' && (
         <p className="m-0 mt-1 text-xs text-fg-muted">
           {IS_IOS
-            ? '사파리 아래쪽 공유 버튼 › 홈 화면에 추가를 누르세요.'
+            ? '사파리 아래쪽 공유 버튼을 누른 뒤 「홈 화면에 추가」를 누르세요.'
             : declined
-              ? '설치를 취소했습니다. 페이지를 새로고침하면 다시 설치할 수 있습니다.'
-              : '지금은 바로 설치할 수 없습니다. 화면을 한 번 누른 뒤 잠시 후 다시 눌러 보거나, 아래 「설치 점검하기」를 눌러 확인해 주세요.'}
+              ? '설치를 취소했어요. 페이지를 새로고침하면 다시 설치할 수 있어요.'
+              : '지금은 바로 설치할 수 없어요. 화면을 한 번 누른 뒤 잠시 후 다시 눌러 보거나, 아래 「설치 점검하기」를 눌러 확인해 주세요.'}
         </p>
       )}
       {state === 'unavailable' && !IS_IOS && (
         <a
           href={`${import.meta.env.BASE_URL}install.html`}
-          className="mt-3 inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-surface border border-line text-sm font-semibold hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="mt-3 inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-[14px] bg-surface border border-line text-sm font-semibold hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           설치 점검하기
         </a>
@@ -74,7 +76,7 @@ function InstallSection() {
   );
 }
 
-export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport }: Props) {
+export function DataPanel({ open, onClose, meta, openCount, visitCount, onExport, onImport }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLElement>(null);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -125,7 +127,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
         text: `가져왔어요. 새 기록 ${summary.imported}개, 갱신 ${summary.updated}개, 유지 ${summary.kept}개`,
       });
     } catch (error) {
-      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '방문 기록을 불러오지 못했습니다. 맛핀에서 저장한 파일인지 확인한 뒤 다시 선택해 주세요.' });
+      setNotice({ kind: 'error', text: error instanceof Error ? error.message : '방문 기록을 불러오지 못했어요. 맛핀에서 저장한 파일인지 확인한 뒤 다시 선택해 주세요.' });
     }
   };
 
@@ -154,7 +156,7 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
             type="button"
             onClick={onClose}
             aria-label="데이터와 방문 기록 닫기"
-            className="grid place-items-center w-11 h-11 -my-2 -mr-2 rounded-lg text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="grid place-items-center w-11 h-11 -my-2 -mr-2 rounded-[14px] text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <X className="w-5 h-5" />
           </button>
@@ -163,10 +165,10 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
         <div className="p-4 grid gap-4">
           <section aria-labelledby="data-status-title">
             <h3 id="data-status-title" className="m-0 mb-2 text-sm font-bold">데이터 상태</h3>
-            {meta.status === 'loading' && <p className="m-0 text-sm text-fg-muted" role="status">정보를 불러오는 중입니다.</p>}
+            {meta.status === 'loading' && <p className="m-0 text-sm text-fg-muted" role="status">정보를 불러오는 중이에요.</p>}
             {meta.status === 'error' && (
               <p className="m-0 text-sm text-[var(--matpin-closing)]" role="status">
-                데이터 정보를 불러오지 못했습니다. 목록과 지도는 그대로 사용할 수 있습니다.
+                데이터 정보를 불러오지 못했어요. 목록과 지도는 그대로 쓸 수 있어요.
               </p>
             )}
             {data && staleDays !== null && data.myplaceFetchedAt && (
@@ -184,7 +186,14 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
                 <dt className="text-fg-muted">저장 목록 수집일</dt>
                 <dd className="m-0 font-medium">{data.myplaceFetchedAt ? formatMetaDate(data.myplaceFetchedAt) : '기록 없음'}</dd>
                 <dt className="text-fg-muted">평점 갱신일</dt><dd className="m-0 font-medium">{formatMetaDate(data.ratingsAt ?? data.generatedAt)}</dd>
-                <dt className="text-fg-muted">저장 목록</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd>
+                {openCount != null && openCount < data.places.total ? (
+                  <>
+                    <dt className="text-fg-muted">네이버에서 받은 곳(폐업 포함)</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd>
+                    <dt className="text-fg-muted">저장 목록(폐업 제외)</dt><dd className="m-0 tabular-nums">{openCount.toLocaleString()}곳</dd>
+                  </>
+                ) : (
+                  <><dt className="text-fg-muted">저장 목록</dt><dd className="m-0 tabular-nums">{data.places.total.toLocaleString()}곳</dd></>
+                )}
                 <dt className="text-fg-muted">네이버 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withNaver, data.places.total)}</dd>
                 <dt className="text-fg-muted">카카오 평점 정보</dt><dd className="m-0 tabular-nums">{coverage(data.ratings.withKakao, data.places.total)}</dd>
                 <dt className="text-fg-muted">구글 장소 연결</dt><dd className="m-0 tabular-nums">{coverage(data.places.withGoogleId, data.places.total)}</dd>
@@ -213,17 +222,17 @@ export function DataPanel({ open, onClose, meta, visitCount, onExport, onImport 
           <section className="pt-4 border-t border-line-subtle" aria-labelledby="backup-title">
             <h3 id="backup-title" className="m-0 text-sm font-bold">방문 기록 파일로 저장</h3>
             <p className="m-0 mt-1 text-xs text-fg-muted">
-              이 브라우저에 {visitCount.toLocaleString()}개 기록이 있습니다. 파일을 불러오면 지금 기록과 합치고, 같은 가게는 더 최근 기록을 남깁니다.
+              이 브라우저에 {visitCount.toLocaleString()}개 기록이 있어요. 파일을 불러오면 지금 기록과 합치고, 같은 가게는 더 최근 기록을 남겨요.
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={() => { onExport(); setNotice({ kind: 'ok', text: '방문 기록 파일을 저장했습니다.' }); }}
-                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-surface border border-line text-sm font-semibold hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                onClick={() => { onExport(); setNotice({ kind: 'ok', text: '방문 기록 파일을 저장했어요.' }); }}
+                className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-[14px] bg-surface border border-line text-sm font-semibold hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <Download className="w-4 h-4" aria-hidden="true" />파일로 저장
               </button>
-              <label className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-primary text-on-primary text-sm font-semibold cursor-pointer hover:bg-primary-pressed focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
+              <label className="inline-flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-[14px] bg-primary text-on-primary text-sm font-semibold cursor-pointer hover:bg-primary-pressed focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary">
                 <Upload className="w-4 h-4" aria-hidden="true" />파일 불러오기
                 <input
                   type="file"

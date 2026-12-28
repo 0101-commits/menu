@@ -1,7 +1,7 @@
 // 목록을 담는 껍데기. 화면 폭에 따라 두 가지로 산다.
 //
-//   ≥1024px  지도 왼쪽에 서는 패널
-//   <1024px  지도 위로 올라오는 바텀시트. 세 단계로 멈춘다.
+//   ≥1100px  지도 왼쪽에 서는 패널
+//   <1100px  지도 위로 올라오는 바텀시트. 세 단계로 멈춘다.
 //
 // 바텀시트가 이 개편의 핵심이다. 예전에는 w-80 짜리 사이드바가 절대배치로 서 있어서
 // 390px 화면에서 지도의 80% 를 덮었다. 목록을 보려면 지도를 포기해야 했다.
@@ -19,23 +19,31 @@ import { useEffect, useRef, useState } from 'react';
 
 export type Snap = 'peek' | 'half' | 'full';
 
-/** 스냅별 시트 높이. 숫자는 px 또는 뷰포트 높이 비율이다. */
-const PEEK_PX = 92;
-const HALF_RATIO = 0.52;
+/**
+ * 스냅별 시트 높이. 접힌 높이는 손잡이, 제목, 가게 두 줄이 다 보이는 만큼이고
+ * rem 이라 「글자 크게」를 켜면 함께 커진다.
+ */
+const PEEK_REM = 16.25;
+const HALF_RATIO = 0.68;
 const FULL_RATIO = 0.92;
 
 const HEIGHT: Record<Snap, string> = {
-  peek: `${PEEK_PX}px`,
+  peek: `${PEEK_REM}rem`,
   half: `${HALF_RATIO * 100}svh`,
   full: `${FULL_RATIO * 100}svh`,
 };
+
+function peekPx(): number {
+  const root = typeof document === 'undefined' ? NaN : parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return PEEK_REM * (root || 16);
+}
 
 /**
  * 시트가 지금 화면 아래쪽 몇 px 를 덮고 있는지.
  * 지도가 마커를 "보이는 영역" 한가운데에 놓으려면 이 값이 필요하다.
  */
 export function sheetInset(snap: Snap, viewportH: number): number {
-  if (snap === 'peek') return PEEK_PX;
+  if (snap === 'peek') return peekPx();
   return viewportH * (snap === 'half' ? HALF_RATIO : FULL_RATIO);
 }
 
@@ -81,7 +89,7 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
       }
       const vh = window.innerHeight;
       const targets: [Snap, number][] = [
-        ['peek', PEEK_PX],
+        ['peek', peekPx()],
         ['half', vh * HALF_RATIO],
         ['full', vh * FULL_RATIO],
       ];
@@ -107,7 +115,7 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
 
   if (desktop) {
     return (
-      <aside className="absolute left-4 top-4 bottom-4 z-20 w-96 flex flex-col bg-surface shadow-2xl rounded-xl overflow-hidden">
+      <aside className="absolute left-0 top-0 bottom-0 z-20 w-[400px] flex flex-col bg-surface border-r border-line overflow-hidden">
         {title}
         {children}
       </aside>
@@ -119,10 +127,9 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
   return (
     <aside
       ref={ref}
-      className="absolute left-0 right-0 bottom-0 z-20 flex flex-col bg-surface shadow-2xl rounded-t-2xl overflow-hidden"
+      className="absolute left-0 right-0 bottom-0 z-20 flex flex-col bg-surface shadow-[0_-1px_8px_rgba(20,24,28,.14)] rounded-t-[20px] overflow-hidden"
       style={{
         height: drag ? `${drag.h}px` : HEIGHT[snap],
-        transition: drag ? 'none' : 'height .22s cubic-bezier(.32,.72,0,1)',
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
     >
@@ -145,9 +152,9 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
           data-nodrag
           onClick={cycle}
           aria-label={`목록 크기 바꾸기 (현재 ${snap === 'peek' ? '접힘' : snap === 'half' ? '절반' : '전체'})`}
-          className="w-full grid place-items-center h-4 pt-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
+          className="w-full grid place-items-start justify-center h-11 -mb-3.5 pt-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
         >
-          <span aria-hidden="true" className="block w-10 h-1 rounded-full bg-line-strong" />
+          <span aria-hidden="true" className="block w-10 h-[5px] rounded-full bg-line-strong" />
         </button>
         {title}
       </div>
@@ -156,13 +163,13 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
   );
 }
 
-/** 1024px 이상인지. 레이아웃 분기를 한 곳에서만 판단한다. */
+/** 1100px 이상인지. 레이아웃 분기를 한 곳에서만 판단한다. */
 export function useDesktop(): boolean {
   const [desktop, setDesktop] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches,
+    () => typeof window !== 'undefined' && window.matchMedia('(min-width: 1100px)').matches,
   );
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 1024px)');
+    const mq = window.matchMedia('(min-width: 1100px)');
     const on = () => setDesktop(mq.matches);
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);

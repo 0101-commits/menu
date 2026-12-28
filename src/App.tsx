@@ -22,6 +22,7 @@ import { TripPage } from './pages/TripPage';
 import type { PageProps } from './pages/types';
 import { haversine } from './lib/geo';
 import { highlightOf, keywordRates } from './lib/highlights';
+import { openStatus } from './lib/hours';
 import { locate } from './lib/locate';
 import { leadEmptyAction, type EmptyActionKey } from './lib/place-query';
 import { readView, withPrefs, writePrefs, writeView } from './lib/prefs';
@@ -132,13 +133,29 @@ export default function App() {
 
   /** 메뉴 화면에서 「지도로 보기」로 가져온 가게. 있는 동안 지도와 목록에 이 가게들만 보인다. */
   const [spotlight, setSpotlight] = useState<Place[] | null>(null);
+  // 문 연 곳을 먼저 보인다. 묶음 안에서는 고른 정렬 그대로다. 영업시간을 아는 곳이 하나도 없으면 나누지 않는다.
+  const openList = useMemo(() => {
+    const source = spotlight ?? search.filtered;
+    const open: Place[] = [];
+    const rest: Place[] = [];
+    let known = false;
+    for (const place of source) {
+      const info = data.ratings[place.placeId];
+      const { state } = openStatus(info?.hours, undefined, info?.hoursDay);
+      if (state !== 'unknown') known = true;
+      (state === 'open' || state === 'closing-soon' ? open : rest).push(place);
+    }
+    return known ? { places: [...open, ...rest], open: open.length } : { places: source, open: null };
+  }, [spotlight, search.filtered, data.ratings]);
+  const listed = openList.places;
+
   // 상세를 열 때의 목록을 붙잡아 두고 그 안에서 이전·다음으로 넘긴다. 넘길 때마다 지도가 그 가게로
   // 옮겨 가 목록이 다시 정렬되는데, 지금 목록을 그대로 쓰면 순서가 흔들려 봤던 가게로 되돌아간다.
   const detailListRef = useRef<Place[]>([]);
   const detailId = map.detailPlace?.placeId;
   const detailList = useMemo(() => {
     if (!detailId) return (detailListRef.current = []);
-    if (!detailListRef.current.some((place) => place.placeId === detailId)) detailListRef.current = spotlight ?? search.filtered;
+    if (!detailListRef.current.some((place) => place.placeId === detailId)) detailListRef.current = listed;
     return detailListRef.current;
     // 목록이 바뀔 때가 아니라 상세 가게가 바뀔 때만 다시 붙잡는다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,7 +177,7 @@ export default function App() {
     const hit = matchShared(shared, data.places);
     if (hit?.kind === 'place') map.handleDetail(hit.place);
     else if (hit?.kind === 'search') { void search.runSearch(hit.text); discovery.setDiscover(true); }
-    else search.setSearchNotice('공유한 내용에서 가게 이름을 찾지 못했습니다. 이름으로 검색해 주세요.');
+    else search.setSearchNotice('공유한 내용에서 가게 이름을 찾지 못했어요. 이름으로 검색해 주세요.');
     // 장소 목록이 처음 들어왔을 때 한 번만.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.places]);
@@ -255,13 +272,16 @@ export default function App() {
     () => filtering ? new Set(search.allFiltered.map((place) => place.placeId)) : null,
     [filtering, search.allFiltered],
   );
-  const listed = spotlight ?? search.filtered;
   const menuRegions = useMemo(
     () => countBy(openPlaces, 'sido').slice(0, 2).map((r) => `${shortSido(r.name)} ${r.places.length.toLocaleString()}곳`).join(', '),
     [openPlaces],
   );
 
   const emptyHint = (() => {
+    // 검색어로 못 찾은 것이면 검색어 이야기만 한다. 지도 이야기와 섞지 않는다.
+    if (search.textFilter.trim() && search.emptyReason !== 'filters' && search.emptyReason !== 'near') {
+      return `「${search.textFilter.trim()}」와 맞는 가게가 없어요. 다른 이름이나 메뉴로 검색해 보세요.`;
+    }
     if (search.emptyReason === 'near') {
       const distance = search.radius >= 1000 ? `${search.radius / 1000}km` : `${search.radius}m`;
       return `${search.near?.label ?? '선택한 위치'} 반경 ${distance} 안에 저장한 곳이 없어요.`;
@@ -320,6 +340,8 @@ export default function App() {
       onSubmit={() => { void search.runSearch().then(() => setSearchedAt(Date.now())); if (!layout.desktop) { if (map.detailPlace) { map.listSnap.current = 'half'; closeDetail(); } layout.setSnap('half'); } }}
       onClear={() => { search.handleQueryChange(''); search.clearSearch(); }}
       onMenu={() => openOverlay('menu')}
+      onFilter={() => openOverlay('filter')}
+      filterCount={filterCount}
       busy={search.geocoding}
       floating={!layout.desktop}
     />
@@ -330,8 +352,6 @@ export default function App() {
       onChange={search.setCategories}
       openOnly={search.openOnly}
       onOpenOnlyChange={search.setOpenOnly}
-      filterCount={filterCount}
-      onFilter={() => openOverlay('filter')}
       floating={!layout.desktop}
     />
   );
@@ -359,6 +379,7 @@ export default function App() {
     onOpenPlace: (place, list) => { detailListRef.current = list; map.handleDetail(place); }, onShowOnMap: showOnMap,
     ratings: data.ratings, means: data.means, visits, showGoogle: data.googleReady,
   };
+  const closedCount = allPlaces.length - openPlaces.length;
 
   // 휴대폰에서 화면이 지도를 다 덮는 동안 뒤쪽은 초점도 화면 읽기도 닿지 않게 한다.
   const covered = !layout.desktop && !map.detailPlace && ['now', 'plan', 'trip', 'mine'].includes(overlay ?? '');
@@ -383,10 +404,10 @@ export default function App() {
             discoverUnavailable={discovery.discoverUnavailable}
             me={me}
             onLocate={goToMe}
-            topInset={layout.desktop ? 0 : map.detailPlace ? 72 : 120}
+            topInset={layout.desktop ? 0 : map.detailPlace ? 74 : 132}
             bottomInset={layout.bottomInset}
-            // 목록 left-4+w-96 → 416, 상세 left-[416px]+w-[380px] → 796 (아래 aside 와 같이 바꿀 것)
-            leftInset={layout.desktop ? (map.detailPlace ? 796 : 416) : 0}
+            // 목록 w-[400px], 상세 left-[400px]+w-[380px] → 780 (아래 aside 와 같이 바꿀 것)
+            leftInset={layout.desktop ? (map.detailPlace ? 780 : 400) : 0}
             initialView={initialView}
           />
         )}
@@ -396,8 +417,8 @@ export default function App() {
         <button
           type="button"
           onClick={map.applyPendingView}
-          className="absolute z-30 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-surface-raised text-fg border border-line shadow-lg px-4 py-2.5 rounded-full text-sm font-semibold hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          style={{ top: layout.desktop ? 16 : 'calc(env(safe-area-inset-top) + 8rem)' }}
+          className="absolute z-30 left-1/2 -translate-x-1/2 flex items-center gap-1.5 bg-surface-raised text-fg shadow-[var(--matpin-shadow)] px-4 min-h-11 rounded-[14px] text-sm whitespace-nowrap font-semibold hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          style={{ top: layout.desktop ? 16 : 'calc(env(safe-area-inset-top) + 8.5rem)' }}
         >
           <MapPin className="w-4 h-4 text-primary-fg" aria-hidden="true" />
           이 지도에서 다시 찾기
@@ -406,10 +427,10 @@ export default function App() {
       )}
 
       {!layout.desktop && (
-        <div className="absolute inset-x-0 top-0 z-10 pointer-events-none" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.625rem)' }}>
+        <div className="absolute inset-x-0 top-0 z-10 pointer-events-none" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 0.75rem)' }}>
           <div className="px-3 pointer-events-auto">{searchBar}</div>
           {/* 가게 정보를 볼 때는 지도가 좁으므로 칩을 접는다. */}
-          {!map.detailPlace && <div className="pt-1 pointer-events-auto">{chips}</div>}
+          {!map.detailPlace && <div className="pt-2 pointer-events-auto">{chips}</div>}
         </div>
       )}
 
@@ -420,11 +441,11 @@ export default function App() {
         title={!layout.desktop && map.detailPlace ? undefined : (
           <>
             {layout.desktop && <div className="shrink-0 px-3 pt-3">{searchBar}</div>}
-            {layout.desktop && <div className="shrink-0 pt-1">{chips}</div>}
-            <header className="shrink-0 px-5 pt-1 pb-2">
+            {layout.desktop && <div className="shrink-0">{chips}</div>}
+            <header className="shrink-0 px-4 pb-1">
               <div className="flex items-center justify-between gap-2 min-h-11">
-                <h1 className="m-0 text-[1.0625rem] font-bold text-fg truncate tabular-nums" aria-live="polite" aria-atomic="true">
-                  {spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한 곳 전체' : '이 지도에 저장한'} {listed.length.toLocaleString()}곳
+                <h1 className="m-0 text-xl font-extrabold tracking-tight text-fg truncate" aria-live="polite" aria-atomic="true">
+                  {openList.open != null ? '지금 문 연 곳' : spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한 곳 전체' : '이 지도에 저장한'} {(openList.open ?? listed.length).toLocaleString()}곳
                 </h1>
                 {spotlight ? (
                   <button type="button" data-nodrag className={`${TEXT_BUTTON} -mr-2 shrink-0`} onClick={() => setSpotlight(null)}>모두 보기</button>
@@ -433,7 +454,9 @@ export default function App() {
                 )}
               </div>
               {(layout.desktop || layout.snap !== 'peek') && (
-                <p className="m-0 -mt-1.5 text-[0.8125rem] text-fg-muted truncate">거리는 {distanceFrom}에서 잰 값</p>
+                <p className="m-0 -mt-1 pb-1 text-sm text-fg-muted">
+                  {spotlight ? '지도에 표시한' : search.near ? `${search.near.label} 근처` : search.scope === 'all' ? '저장한' : '이 지도의'} {listed.length.toLocaleString()}곳, 거리는 {distanceFrom}에서 잰 값
+                </p>
               )}
             </header>
           </>
@@ -442,13 +465,13 @@ export default function App() {
         {!layout.desktop && detail ? detail : (
           <>
             {search.searchNotice && (
-              <p className="shrink-0 m-0 px-5 py-2.5 text-sm text-[var(--matpin-closing)] bg-surface-fill" role="status" aria-live="polite">
+              <p className="shrink-0 m-0 px-4 py-2.5 text-sm text-[var(--matpin-closing)] bg-surface-fill" role="status" aria-live="polite">
                 {search.searchNotice}
               </p>
             )}
 
             {!spotlight && search.outsideCount > 0 && (
-              <p className="shrink-0 m-0 pl-5 pr-3 text-sm text-fg-muted bg-surface-fill flex items-center justify-between gap-2">
+              <p className="shrink-0 m-0 pl-4 pr-2 text-sm text-fg-muted bg-surface-fill flex items-center justify-between gap-2">
                 <span>지도 밖에 {search.outsideCount.toLocaleString()}곳 더 있어요</span>
                 <button type="button" onClick={() => search.setScope('all')} className={`${TEXT_BUTTON} shrink-0`}>전체에서 보기</button>
               </p>
@@ -456,16 +479,18 @@ export default function App() {
 
             {data.dataState === 'loading' ? (
               <div className="flex-1 grid place-items-center" role="status">
-                <Loader2 className="w-6 h-6 animate-spin text-primary-fg" aria-hidden="true" />
+                <Loader2 className="w-6 h-6 animate-spin motion-reduce:animate-none text-primary-fg" aria-hidden="true" />
                 <span className="sr-only">맛집 목록을 불러오는 중</span>
               </div>
             ) : data.dataState === 'error' ? (
-              <div className="flex-1 grid place-items-center p-6 text-center" role="alert">
-                <p className="text-sm text-fg-muted m-0">저장한 곳을 불러오지 못했어요. 인터넷 연결을 확인하고 새로고침해 주세요.</p>
+              <div className="flex-1 grid place-content-center justify-items-center gap-3 p-4 text-center" role="alert">
+                <p className="text-sm text-fg-muted m-0">저장한 곳을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.</p>
+                <button type="button" className="min-h-11 px-4 rounded-[14px] bg-primary-weak text-sm font-bold text-fg" onClick={() => window.location.reload()}>다시 시도</button>
               </div>
             ) : (
               <PlaceList
                 places={listed}
+                divider={openList.open != null && openList.open < listed.length ? { at: openList.open, label: `지금 닫았거나 영업시간을 모르는 곳 ${(listed.length - openList.open).toLocaleString()}곳` } : undefined}
                 ratings={data.ratings}
                 means={data.means}
                 showGoogle={data.googleReady}
@@ -488,7 +513,7 @@ export default function App() {
       </div>
 
       {layout.desktop && detail && (
-        <aside aria-label="가게 정보" className="absolute left-[416px] top-4 bottom-4 z-20 w-[380px] flex flex-col bg-surface shadow-2xl rounded-2xl overflow-hidden pt-2">
+        <aside aria-label="가게 정보" className="absolute left-[400px] top-0 bottom-0 z-20 w-[380px] flex flex-col bg-surface border-r border-line overflow-hidden pt-3">
           {detail}
         </aside>
       )}
@@ -496,13 +521,13 @@ export default function App() {
       {overlay === 'now' && <NowPage {...page} places={openPlaces} rates={rates} onLocate={readMe} mapCenter={map.mapCenter} />}
       {overlay === 'plan' && <PlanPage {...page} places={openPlaces} candidates={candidatePlaces} onRemoveCandidate={toggleCandidate} mapCenter={map.mapCenter} />}
       {overlay === 'trip' && <TripPage {...page} places={openPlaces} onRendered={data.requestGoogle} />}
-      {overlay === 'mine' && <MinePage {...page} places={allPlaces} onRendered={data.requestGoogle} />}
+      {overlay === 'mine' && <MinePage {...page} places={allPlaces} closedCount={closedCount} me={me} onRendered={data.requestGoogle} />}
 
       {overlay === 'menu' && (
         <SideMenu
           onClose={closeOverlay}
           onOpen={openPage}
-          total={allPlaces.length}
+          total={openPlaces.length}
           regions={menuRegions}
           visitCount={visitedIds.size}
           checkCount={allPlaces.filter((place) => place.closed || place.infoChanged).length}
@@ -530,6 +555,7 @@ export default function App() {
         open={overlay === 'data'}
         onClose={closeOverlay}
         meta={data.metaState}
+        openCount={data.dataState === 'ready' ? openPlaces.length : undefined}
         visitCount={visitedIds.size}
         onExport={exportJson}
         onImport={importJson}

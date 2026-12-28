@@ -68,7 +68,7 @@ export function useSearchState({
     void geocodePlace(initial.near)
       .then((hits) => {
         if (hits[0]) setNear({ label: initial.near!, lat: hits[0].lat, lng: hits[0].lng });
-        else setSearchNotice(`'${initial.near}' 위치를 찾지 못했습니다. 다른 지역 이름으로 검색해 주세요.`);
+        else setSearchNotice(`'${initial.near}' 위치를 찾지 못했어요. 다른 지역 이름으로 검색해 주세요.`);
       })
       .finally(() => setGeocoding(false));
   }, [initial]);

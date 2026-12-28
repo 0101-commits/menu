@@ -91,20 +91,13 @@ export function NowPage({ places, rates, onLocate, mapCenter, ratings, means, vi
     <Page title="지금 갈 곳 추천" {...page}>
       <div className="flex-1 overflow-y-auto overscroll-contain pb-6">
         {!origin && !notice ? (
-          <p className="m-0 flex items-center gap-2 px-5 py-6 text-fg-muted" role="status">
-            <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />현재 위치를 찾고 있어요
+          <p className="m-0 flex items-center gap-2 px-4 py-6 text-fg-muted" role="status">
+            <Loader2 className="w-5 h-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />현재 위치를 찾고 있어요
           </p>
         ) : (
           <>
-            {notice && (
-              <div className="mx-5 mb-4 p-3.5 rounded-xl bg-surface-fill text-sm text-fg" role="status">
-                <p className="m-0">{notice}</p>
-                {origin && <p className="m-0 mt-1 text-fg-muted">지금은 보고 있는 지도의 중심을 기준으로 골랐어요.</p>}
-                <button type="button" onClick={start} className="mt-1 min-h-11 font-bold text-fg underline underline-offset-4">현재 위치 다시 찾기</button>
-              </div>
-            )}
             {origin && (
-              <h3 className="m-0 px-5 pb-2 text-[1.375rem] font-bold leading-snug tracking-tight">
+              <h3 className="m-0 px-4 pb-2 text-xl font-extrabold leading-snug tracking-tight">
                 {momentLabel(now)}, {origin.label} {radius / 1000}km 안에<br />
                 {nearby.length > 0
                   ? `영업 중인 ${isMealTime(now) ? '식사 장소' : '가게'} ${nearby.length}곳`
@@ -122,14 +115,20 @@ export function NowPage({ places, rates, onLocate, mapCenter, ratings, means, vi
               ))}
             </ul>
             {picks.length > 0 ? (
-              <div className="flex gap-2 px-5 pt-4">
+              <div className="flex gap-2 px-4 pt-4">
                 {nearby.length > picks.length && (
                   <button type="button" className={SECONDARY} onClick={drawOthers}>다른 {picks.length}곳 보기</button>
                 )}
                 <button type="button" className={PRIMARY} onClick={() => onShowOnMap(picks.map((p) => p.place))}>지도로 보기</button>
               </div>
             ) : origin && (
-              <p className="m-0 px-5 text-sm text-fg-muted">지도를 다른 동네로 옮긴 뒤 다시 열거나, 「약속 장소 찾기」에서 시각을 바꿔 보세요.</p>
+              <p className="m-0 px-4 text-sm text-fg-muted">지도를 다른 동네로 옮긴 뒤 다시 열거나, 「약속 장소 찾기」에서 시각을 바꿔 보세요.</p>
+            )}
+            {notice && (
+              <div className="mx-4 mt-4 pt-3 border-t border-line-subtle text-sm text-fg-muted" role="status">
+                <p className="m-0">{notice}{origin ? ' 지금은 보고 있는 지도의 가운데를 기준으로 골랐어요.' : ''}</p>
+                <button type="button" onClick={start} className="min-h-11 font-bold text-fg underline underline-offset-4">현재 위치 다시 찾기</button>
+              </div>
             )}
           </>
         )}

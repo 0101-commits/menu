@@ -8,7 +8,6 @@ import { openStatus } from '../lib/hours';
 import { scoreLabel, summarize, type SourceMeans } from '../lib/rating';
 import { ratingRows } from '../lib/rating-rows';
 import { VERDICT_LABEL, type Verdict } from '../lib/visits';
-import { FoodTile } from './FoodTile';
 
 interface Props {
   place: Place;
@@ -22,7 +21,7 @@ interface Props {
   visited?: boolean;
   /** 가 본 뒤의 평가. 있으면 체크 아이콘 대신 배지로 보인다. */
   verdict?: Verdict;
-  /** 추천한 까닭 한 줄 */
+  /** 추천한 이유 한 줄 */
   reason?: string;
   /** 줄 아래에 붙일 버튼 */
   action?: React.ReactNode;
@@ -52,46 +51,46 @@ export function PlaceCard({
         type="button"
         onClick={() => onDetail(place)}
         aria-current={selected || undefined}
-        className={`w-full text-left flex gap-3 px-5 py-3 transition-colors hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
-          selected ? 'bg-surface-fill' : ''
+        className={`w-full text-left grid gap-0.5 px-4 py-2.5 transition-colors hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary ${
+          selected ? 'bg-primary-weak' : ''
         }`}
       >
-        <FoodTile place={place} />
-        <span className="flex-1 min-w-0 grid gap-0.5">
-          <span className="flex items-baseline justify-between gap-2">
-            <span className="flex items-center gap-1.5 min-w-0">
-              <span className="font-bold text-fg text-[1.0625rem] leading-snug truncate">{place.name}</span>
-              {verdict ? (
-                <Badge variant="outline" tone={verdict === 'again' ? 'positive' : 'neutral'} className="shrink-0">
-                  {VERDICT_LABEL[verdict]}
-                </Badge>
-              ) : visited && (
-                <Check className="w-4 h-4 shrink-0 text-[var(--matpin-open)]" aria-label="가 본 곳" />
-              )}
-              {/* 폐업 표시가 정보 변경 표시를 가린다. 둘 다 있으면 문 닫은 쪽이 더 중요하다. */}
-              {(place.closed || place.infoChanged) && (
-                <Badge variant="outline" tone={place.closed ? 'critical' : 'warning'} className="shrink-0">
-                  {place.closed ? '폐업' : '정보 변경'}
-                </Badge>
-              )}
-            </span>
-            {ratingsLoading ? (
-              <span aria-hidden="true" className="h-4 w-7 rounded bg-surface-fill animate-pulse" />
-            ) : sum.combined != null && (
-              <span className="shrink-0 font-bold text-fg text-[1.0625rem] tabular-nums">
-                <span className="sr-only">{scoreLabel(sum)} </span>{sum.combined.toFixed(1)}
-              </span>
+        <span className="flex items-baseline justify-between gap-3">
+          <span className="flex items-center gap-1.5 min-w-0">
+            <span className="font-bold text-fg text-[1.0625rem] leading-snug truncate">{place.name}</span>
+            {verdict ? (
+              <Badge variant="outline" tone={verdict === 'again' ? 'positive' : 'neutral'} className="shrink-0">
+                {VERDICT_LABEL[verdict]}
+              </Badge>
+            ) : visited && (
+              <Check className="w-4 h-4 shrink-0 text-[var(--matpin-open)]" aria-label="가 본 곳" />
+            )}
+            {/* 폐업 표시가 정보 변경 표시를 가린다. 둘 다 있으면 문 닫은 쪽이 더 중요하다. */}
+            {(place.closed || place.infoChanged) && (
+              <Badge variant="outline" tone={place.closed ? 'critical' : 'warning'} className="shrink-0">
+                {place.closed ? '폐업' : '정보 변경'}
+              </Badge>
             )}
           </span>
-          <span className="text-sm text-fg-muted truncate">
-            {[place.mcidName || place.category, distanceKm != null ? formatDistance(distanceKm) : place.dong || place.sigungu].filter(Boolean).join(', ')}
-            {status.text && <>, <span className={`font-medium ${STATE_CLASS[status.state]}`}>{status.text}</span></>}
-          </span>
-          {!ratingsLoading && (
-            <span className="text-[0.8125rem] text-fg-muted truncate tabular-nums">{rows.length ? rows.join(', ') : '평점 없음'}</span>
+          {ratingsLoading ? (
+            <span aria-hidden="true" className="h-5 w-8 rounded bg-surface-fill animate-pulse motion-reduce:animate-none" />
+          ) : sum.combined != null && (
+            <span className="shrink-0 font-extrabold text-primary-fg text-xl leading-snug">
+              <span className="sr-only">{scoreLabel(sum)} </span>{sum.combined.toFixed(1)}
+            </span>
           )}
-          {reason && <span className="text-sm font-bold text-fg">{reason}</span>}
         </span>
+        <span className="flex items-baseline justify-between gap-3 text-sm text-fg-muted">
+          <span className="min-w-0 truncate">
+            {place.mcidName || place.category}
+            {status.text && <>, <span className={STATE_CLASS[status.state]}>{status.text}</span></>}
+          </span>
+          <span className="shrink-0">{distanceKm != null ? formatDistance(distanceKm) : place.dong || place.sigungu}</span>
+        </span>
+        {!ratingsLoading && (
+          <span className="text-xs text-fg-muted truncate">{rows.length ? rows.join(', ') : '평점 없음'}</span>
+        )}
+        {reason && <span className="text-sm font-bold text-fg">{reason}</span>}
       </button>
       {action}
     </li>

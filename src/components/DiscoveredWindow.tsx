@@ -25,7 +25,7 @@ interface Props {
 export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, onRetry, onClose }: Props) {
   const score = rawOf(ratings, 'kakao')?.score;
   return (
-    <div className="bg-surface-raised text-fg rounded-xl shadow-xl border border-dashed border-line-strong p-3 w-[272px]">
+    <div className="bg-surface-raised text-fg rounded-xl shadow-[var(--matpin-shadow)] border border-dashed border-line-strong p-3 w-[272px]">
       <div className="flex justify-between items-start gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -40,7 +40,7 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
           type="button"
           onClick={onClose}
           aria-label="닫기"
-          className="grid place-items-center w-11 h-11 -mr-2 -mt-2 shrink-0 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className="grid place-items-center w-11 h-11 -mr-2 -mt-2 shrink-0 rounded-[14px] text-fg-muted hover:text-fg hover:bg-surface-pressed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           <X className="w-4 h-4" />
         </button>
@@ -57,7 +57,7 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
             <button
               type="button"
               onClick={onRetry}
-              className="shrink-0 inline-flex items-center gap-1 min-h-11 px-2 rounded-lg text-xs font-medium text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className="shrink-0 inline-flex items-center gap-1 min-h-11 px-2 rounded-[14px] text-xs font-medium text-fg-muted hover:bg-surface-pressed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               <RotateCw className="w-3 h-3" aria-hidden="true" />
               다시 시도
@@ -74,7 +74,7 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
         href={item.url}
         target="_blank"
         rel="noopener noreferrer"
-        className="mt-2 w-full flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-lg bg-surface-fill hover:bg-surface-pressed transition-colors text-sm font-medium text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="mt-2 w-full flex items-center justify-center gap-1.5 min-h-11 px-3 rounded-[14px] bg-surface-fill hover:bg-surface-pressed transition-colors text-sm font-medium text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         카카오맵에서 보기
         <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
