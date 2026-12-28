@@ -126,3 +126,8 @@
     .matpin-fade, .matpin-slide { animation: none; }
   }
 }
+
+/* 화면 확대를 막지 않는 대신, 손가락 기기에서 입력 칸을 눌러도 아이폰이 화면을 키우지 않게 16px 로 둔다 */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
