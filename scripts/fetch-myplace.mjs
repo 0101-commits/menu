@@ -5,6 +5,7 @@
 // 사용: NAVER_COOKIE="..." node scripts/fetch-myplace.mjs
 
 import fs from 'node:fs';
+import { cleanText } from './lib/places-io.mjs';
 
 const BASE = 'https://pages.map.naver.com/save-pages/api/maps-bookmark/v3';
 const CATEGORIES = ['한식','술집','카페','구이','양식','디저트','일식','중식','국물','해산물','분식','면','기타','아시아'];
@@ -93,7 +94,7 @@ for (const f of targets) {
   }
   for (const b of list) {
     places.push({
-      sid: b.sid, name: b.name, px: b.px, py: b.py, addr: b.address, mcidRaw: b.mcidName, type: b.type, folder: f.name,
+      sid: b.sid, name: cleanText(b.name), px: b.px, py: b.py, addr: cleanText(b.address), mcidRaw: cleanText(b.mcidName), type: b.type, folder: f.name,
       // 폐업·정보 변경·저장 시각. 값이 없으면 키를 싣지 않는다(JSON 에서 undefined 는 빠진다).
       available: typeof b.available === 'boolean' ? b.available : undefined,
       mismatch: b.bookmarkMismatchInfo ? b.bookmarkMismatchInfo.isMatched === false : undefined,

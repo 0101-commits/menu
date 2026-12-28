@@ -50,10 +50,10 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
 
       <div className="mt-2.5 pt-2.5 border-t border-line-subtle">
         {unavailable ? (
-          <p className="m-0 text-xs text-fg-muted">별점은 카카오맵에서 볼 수 있어요</p>
+          <p className="m-0 text-xs text-fg-muted">평점은 카카오맵에서 볼 수 있어요</p>
         ) : failed ? (
           <div className="flex items-center justify-between gap-2">
-            <p className="m-0 text-xs text-[var(--matpin-closing)]">별점을 불러오지 못했어요</p>
+            <p className="m-0 text-xs text-[var(--matpin-closing)]">평점을 불러오지 못했어요</p>
             <button
               type="button"
               onClick={onRetry}
@@ -65,7 +65,7 @@ export function DiscoveredWindow({ item, ratings, loading, unavailable, failed, 
           </div>
         ) : (
           <p className="m-0 text-sm text-fg tabular-nums" role="status">
-            {loading ? '별점을 불러오는 중' : score != null ? `카카오맵 ${score.toFixed(1)}, 별점 ${formatCount(ratings?.kakao?.count)}개` : '카카오맵에 별점이 없어요'}
+            {loading ? '평점을 불러오는 중' : score != null ? `카카오맵 ${score.toFixed(1)}, 평가 ${formatCount(ratings?.kakao?.count)}개` : '카카오맵에 평점이 없어요'}
           </p>
         )}
       </div>

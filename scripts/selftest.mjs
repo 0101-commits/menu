@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import workerMod from '../worker/index.js';
+import { QuotaCounter } from '../worker/quota.js';
 
 // src/lib 의 .ts 를 그대로 읽는다. Node 22.18+ 부터 타입을 벗겨 실행한다.
 // 그보다 낮으면 ERR_UNKNOWN_FILE_EXTENSION 만 뜨고 원인이 안 보인다.
@@ -599,7 +600,11 @@ it('배포 스크립트는 커밋과 한국 날짜를 넣고 값에 콜론을 �
 
 it('Worker 는 구글 호출 성공·실패 시각을 남기고 /health 가 보여 준다(키 거절이 조용히 묻히지 않게)', async () => {
   const kv = memKv();
-  const env = { ALLOWED_ORIGINS: ORIGIN, RATINGS: kv, GOOGLE_PLACES_KEY: 'test-key' };
+  // 셈하는 곳(QUOTA)이 없으면 Worker 가 구글을 아예 부르지 않는다 — 진짜 셈 클래스를 메모리에 붙인다
+  const rows = new Map();
+  const counter = new QuotaCounter({ storage: { get: async (k) => rows.get(k), put: async (k, v) => void rows.set(k, v) } });
+  const QUOTA = { idFromName: (n) => n, get: () => ({ fetch: (u) => counter.fetch(new Request(u)) }) };
+  const env = { ALLOWED_ORIGINS: ORIGIN, RATINGS: kv, GOOGLE_PLACES_KEY: 'test-key', QUOTA };
   const realFetch = globalThis.fetch;
   const realCaches = globalThis.caches;
   const realWarn = console.warn;
@@ -631,6 +636,12 @@ it('Worker 는 구글 호출 성공·실패 시각을 남기고 /health 가 보�
     assert.match(h.googleOkAt, /^\d{4}-/);
     assert.equal(h.googleError, 'HTTP 403');
     assert.equal(puts, 1);
+    // /health 를 되풀이해 불러도 KV 는 1분에 한 번만 읽는다(하루 읽기 몫을 태우지 않게).
+    let gets = 0;
+    const get = kv.get;
+    kv.get = async (...a) => { gets++; return get(...a); };
+    for (let i = 0; i < 20; i++) await health(env);
+    assert.ok(gets <= 1, `KV 읽기 ${gets}번`);
     // 키가 없으면 기록을 보여 주지 않는다.
     const noKey = await health({ ALLOWED_ORIGINS: ORIGIN, RATINGS: kv });
     assert.equal(noKey.google, false);

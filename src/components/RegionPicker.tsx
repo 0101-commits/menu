@@ -88,7 +88,7 @@ export function RegionPicker({ places, sido, sigungu, dong, onChange }: Props) {
           onClick={() => onChange({ sido: '', sigungu: '', dong: '' })}
           className="mt-1 min-h-9 px-1 text-xs font-medium text-primary-fg hover:underline rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
-          행정구역 해제
+          지역 선택 해제
         </button>
       )}
     </div>

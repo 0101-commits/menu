@@ -21,19 +21,19 @@ export function ratingRows(place: Place, ratings: Ratings | undefined, showGoogl
     {
       brand: 'naver', name: '네이버', score: rawOf(ratings, 'naver')?.score ?? null,
       // 점수가 있는데 네이버가 숨긴 곳만 「비공개」다. 점수가 아예 안 온 곳은 까닭을 모르므로 그렇게 적지 않는다.
-      state: !naver ? '확인 전' : naver.scoreHidden && naver.score != null ? '비공개' : '별점 없음',
+      state: !naver ? '확인 전' : naver.scoreHidden && naver.score != null ? '비공개' : '평점 없음',
       note: naver ? `방문자 리뷰 ${formatCount(naver.visitors)}개` : '',
     },
     {
       brand: 'kakao', name: '카카오맵', score: rawOf(ratings, 'kakao')?.score ?? null,
-      state: kakao ? '별점 없음' : place.kakaoId ? '확인 전' : '못 찾음',
-      note: kakao?.count ? `별점 ${formatCount(kakao.count)}개` : '',
+      state: kakao ? '평점 없음' : place.kakaoId ? '확인 전' : '못 찾음',
+      note: kakao?.count ? `평가 ${formatCount(kakao.count)}개` : '',
     },
   ];
   if (showGoogle) {
     rows.push({
       brand: 'google', name: '구글 지도', score: rawOf(ratings, 'google')?.score ?? null,
-      state: google ? '별점 없음' : place.googlePlaceId ? '확인 전' : '못 찾음',
+      state: google ? '평점 없음' : place.googlePlaceId ? '확인 전' : '못 찾음',
       note: google?.count ? `리뷰 ${formatCount(google.count)}개` : '',
     });
   }
