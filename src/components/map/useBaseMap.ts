@@ -56,6 +56,8 @@ export function useBaseMap({ places, initialView, onSelect, onBoundsChange, onCl
           level: view?.z ?? 7,
         });
         mapRef.current = map;
+        // PC 에서는 왼쪽 목록이 카카오 표지와 축척을 덮는다. 가리면 안 되는 표지라 오른쪽 아래로 옮긴다.
+        if (window.matchMedia('(min-width: 1100px)').matches) map.setCopyrightPosition(kakao.maps.CopyrightPosition.BOTTOMRIGHT, true);
         // 숫자 묶음(클러스터)은 쓰지 않는다. 축소해도 가게마다 제자리에 점으로 찍혀야
         // "어디에 몰려 있는지" 가 보인다(네이버 지도 방식).
         const dots = createDotLayer(kakao, map, mapEl.current, places);

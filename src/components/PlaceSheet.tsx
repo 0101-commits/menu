@@ -167,7 +167,7 @@ export function PlaceSheet({
     >
       <header className="pl-4 pr-1 pb-2 shrink-0 flex items-start gap-1">
         <div className="flex-1 min-w-0 pt-1.5">
-          <h3 ref={heading} tabIndex={-1} className="font-extrabold text-[1.625rem] leading-tight tracking-tight text-fg m-0 line-clamp-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{place.name}</h3>
+          <h3 ref={heading} tabIndex={-1} className="outline-none font-extrabold text-[1.625rem] leading-tight tracking-tight text-fg m-0 line-clamp-2">{place.name}</h3>
           <p className="m-0 mt-0.5 text-sm text-fg-muted">
             {[place.mcidName || place.category, place.dong || place.sigungu, distanceKm != null && formatDistance(distanceKm), price].filter(Boolean).join(', ')}
           </p>
