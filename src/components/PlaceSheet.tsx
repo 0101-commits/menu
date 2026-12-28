@@ -92,6 +92,9 @@ export function PlaceSheet({
   place, ratings, details, means, googleEnabled, distanceKm, highlight, candidate, onToggleCandidate, onClose, visit, onToggleVisit, onNote, onVerdict, nav,
 }: Props) {
   const menus = details?.menus ?? ratings?.menus;
+  // 열거나 이전, 다음으로 넘기면 초점을 가게 이름으로 옮긴다. 지도에서 골랐을 때 화면이 튀지 않게 굴리지 않는다.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); }, [place.placeId]);
   // 좌우로 밀어 목록의 이전·다음 가게로(카카오맵 6.28 「장소 패널 좌우 넘기기」).
   // 밀리는 동안 본문을 손가락을 따라 조금 움직여 넘어간다는 걸 보여 준다 — 매 움직임마다
   // 다시 그리지 않도록 상태 대신 ref 와 style 을 직접 만진다.
@@ -164,7 +167,7 @@ export function PlaceSheet({
     >
       <header className="pl-4 pr-1 pb-2 shrink-0 flex items-start gap-1">
         <div className="flex-1 min-w-0 pt-1.5">
-          <h3 className="font-extrabold text-[1.625rem] leading-tight tracking-tight text-fg m-0 line-clamp-2">{place.name}</h3>
+          <h3 ref={heading} tabIndex={-1} className="font-extrabold text-[1.625rem] leading-tight tracking-tight text-fg m-0 line-clamp-2 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">{place.name}</h3>
           <p className="m-0 mt-0.5 text-sm text-fg-muted">
             {[place.mcidName || place.category, place.dong || place.sigungu, distanceKm != null && formatDistance(distanceKm), price].filter(Boolean).join(', ')}
           </p>

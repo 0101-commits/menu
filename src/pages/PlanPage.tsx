@@ -153,14 +153,14 @@ export function PlanPage({ places, candidates, onRemoveCandidate, mapCenter, rat
             <h3 className="m-0 text-xl font-extrabold leading-snug tracking-tight">
               {query.label} {query.radius / 1000}km 안, {dayLabel(now, query.day)} {timeLabel(query.minutes)}에<br />
               {result.places.length > 0
-                ? `${keyword ? `「${keyword.label}」로 꼽힌` : '영업하는'} ${result.places.length}곳`
-                : keyword && result.withoutSituation > 0 ? `「${keyword.label}」로 꼽힌 곳이 없어요` : '영업하는 곳이 없어요'}
+                ? `${keyword ? `「${keyword.label}」 키워드가 있는` : '영업하는'} ${result.places.length}곳`
+                : keyword && result.withoutSituation > 0 ? `「${keyword.label}」 키워드가 있는 곳이 없어요` : '영업하는 곳이 없어요'}
             </h3>
             {result.places.length === 0 && (
               <div className="mt-3 grid gap-2">
                 {result.alternatives.map((alt) => (
                   <button key={alt.key} type="button" onClick={() => change({ situation: alt.key })} className="flex justify-between items-center min-h-12 border-b border-line-subtle text-left font-semibold">
-                    「{alt.label}」로 바꾸기<span className="font-normal text-fg-muted">{alt.count}곳</span>
+                    「{alt.label}」 조건으로 바꾸기<span className="font-normal text-fg-muted">{alt.count}곳</span>
                   </button>
                 ))}
                 {query.situation && result.withoutSituation > 0 && (

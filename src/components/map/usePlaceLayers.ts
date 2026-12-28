@@ -89,6 +89,7 @@ export function usePlaceLayers(options: Options) {
   useEffect(() => {
     const kakao = runtime.kakaoRef.current;
     if (!kakao || !selectedPlace || status !== 'ready') return;
+    runtime.holdView.current = true;
     centerOn(new kakao.maps.LatLng(selectedPlace.lat, selectedPlace.lng));
   }, [selectedPlace, status, runtime, centerOn]);
 
@@ -96,6 +97,7 @@ export function usePlaceLayers(options: Options) {
     const kakao = runtime.kakaoRef.current;
     const map = runtime.mapRef.current;
     if (!kakao || !map || !focus) return;
+    runtime.holdView.current = false;
     runtime.circleRef.current?.setMap(null);
     runtime.circleRef.current = null;
     const center = new kakao.maps.LatLng(focus.lat, focus.lng);

@@ -29,7 +29,7 @@ interface Props {
   scores: ReadonlyMap<string, number>;
   selectedPlace: Place | null;
   onSelect: (place: Place | null) => void;
-  onBoundsChange: (visible: Place[], center: { lat: number; lng: number }, level: number) => void;
+  onBoundsChange: (visible: Place[], center: { lat: number; lng: number }, level: number, view?: { lat: number; lng: number }, held?: boolean) => void;
   initialView?: { c?: { lat: number; lng: number }; z?: number };
   focus: MapFocus | null;
   discovered: Discovered[];
@@ -58,7 +58,7 @@ export function MapView({
   const [notice, setNotice] = useState<string | null>(null);
 
   const clearDiscovery = useCallback(() => setOpenDiscovered(null), []);
-  const base = useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery: clearDiscovery, visibleIds });
+  const base = useBaseMap({ places, initialView, onSelect, onBoundsChange, onClearDiscovery: clearDiscovery, visibleIds, insets: { top: topInset, bottom: bottomInset, left: leftInset } });
   const setNearby = base.setNearby;
   const clearNearby = useCallback(() => setNearby(null), [setNearby]);
   const clearTransient = useCallback(() => {

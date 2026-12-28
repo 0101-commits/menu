@@ -62,7 +62,7 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
       // CPU 4배 감속에서 100~500ms 걸렸다. (화면 근처 오차 0.5px 이하, 400km 밖은 5px — 어차피 안 그린다)
       const latLng = new kakao.maps.LatLng(place.lat, place.lng);
       const coords = latLng.toCoords();
-      return { place, latLng, cx: coords.getX() as number, cy: coords.getY() as number, score: undefined as number | undefined, name: place.name.length > NAME_MAX ? `${place.name.slice(0, NAME_MAX)}…` : place.name, nameWidth: 0, labelWidth: 0, x: 0, y: 0, dx: 0, shape: null as 'dot' | 'label' | null };
+      return { place, latLng, cx: coords.getX() as number, cy: coords.getY() as number, score: undefined as number | undefined, name: place.name.length > NAME_MAX ? `${place.name.slice(0, NAME_MAX)}…` : place.name, nameWidth: 0, labelWidth: 0, x: 0, y: 0, dx: 0, shape: null as 'dot' | 'label' | 'covered' | null };
     });
   const canvas = document.createElement('canvas');
   canvas.style.position = 'absolute';
@@ -188,7 +188,8 @@ export function createDotLayer(kakao: KakaoNS, map: KakaoObject, container: HTML
     ctx.lineWidth = line;
     for (const item of shown) {
       if (item.shape !== 'dot') continue;
-      if (taken.some((box) => overlaps(box, { l: item.x - r, t: item.y - r, r: item.x + r, b: item.y + r }))) continue;
+      // 이름표에 가려 안 그린 점은 눌리지도 않는다. 그 자리는 이름표를 누른 것이다.
+      if (taken.some((box) => overlaps(box, { l: item.x - r, t: item.y - r, r: item.x + r, b: item.y + r }))) { item.shape = 'covered'; continue; }
       ctx.beginPath();
       ctx.arc(item.x, item.y, r, 0, Math.PI * 2);
       ctx.fill();

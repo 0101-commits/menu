@@ -151,6 +151,14 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
           type="button"
           data-nodrag
           onClick={cycle}
+          onKeyDown={(e) => {
+            const step = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
+            if (!step) return;
+            e.preventDefault();
+            const next = ORDER[ORDER.indexOf(snap) + step];
+            if (next) onSnapChange(next);
+          }}
+          data-sheet-handle
           aria-label={`목록 크기 바꾸기 (현재 ${snap === 'peek' ? '접힘' : snap === 'half' ? '절반' : '전체'})`}
           className="w-full grid place-items-start justify-center h-11 -mb-3.5 pt-2.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
         >

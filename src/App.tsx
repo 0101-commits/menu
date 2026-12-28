@@ -91,7 +91,7 @@ export default function App() {
     ratings: data.ratings,
     means: data.means,
     visiblePlaces: map.visiblePlaces,
-    mapCenter: map.mapCenter,
+    mapCenter: map.viewCenter,
     me,
     visitedIds,
     againIds,
@@ -280,7 +280,7 @@ export default function App() {
   const emptyHint = (() => {
     // 검색어로 못 찾은 것이면 검색어 이야기만 한다. 지도 이야기와 섞지 않는다.
     if (search.textFilter.trim() && search.emptyReason !== 'filters' && search.emptyReason !== 'near') {
-      return `「${search.textFilter.trim()}」와 맞는 가게가 없어요. 다른 이름이나 메뉴로 검색해 보세요.`;
+      return `검색한 「${search.textFilter.trim()}」에 맞는 가게가 없어요. 다른 이름이나 메뉴로 검색해 보세요.`;
     }
     if (search.emptyReason === 'near') {
       const distance = search.radius >= 1000 ? `${search.radius / 1000}km` : `${search.radius}m`;
@@ -332,7 +332,7 @@ export default function App() {
   const filterCount = (search.minScore != null ? 1 : 0) + (search.unvisitedOnly ? 1 : 0) + (search.againOnly ? 1 : 0)
     + search.situations.length + (search.region.sido ? 1 : 0) + (discovery.discover ? 1 : 0) + (search.scope === 'all' ? 1 : 0);
   const sortLabel = search.sort === 'distance' ? '가까운 순' : search.sort === 'rating' ? '평점 높은 순' : '리뷰 많은 순';
-  const distanceFrom = search.near?.label ?? (me ? '현재 위치' : '지도 중심');
+  const distanceFrom = search.near?.label ?? (me ? '현재 위치' : '보던 지도의 가운데');
   const distanceTo = (place: Place) => search.distanceOrigin
     ? haversine(search.distanceOrigin.lat, search.distanceOrigin.lng, place.lat, place.lng) : undefined;
 
