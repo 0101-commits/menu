@@ -113,7 +113,7 @@ export function MapView({
   return (
     <div className="w-full h-full relative">
       <div className="absolute inset-0">
-        <div ref={base.runtime.mapEl} className="w-full h-full touch-none" role="region" aria-label="맛집 지도" />
+        <div ref={base.runtime.mapEl} className="w-full h-full" role="region" aria-label="맛집 지도" />
       </div>
 
       {notice && (
