@@ -40,7 +40,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
 
   const vars = deployVars({ sha, dirty }).flatMap((v) => ['--var', v]);
-  const args = ['--yes', 'wrangler@4.153.0', 'deploy', ...vars, ...process.argv.slice(2)];
+  // 저장소에 정해 둔 도구(package-lock.json)만 쓴다. 없으면 그날의 것을 받지 않고 멈춘다(npm ci 를 먼저 한다).
+  const args = ['--no', 'wrangler', 'deploy', ...vars, ...process.argv.slice(2)];
   console.log(`npx ${args.join(' ')}  (cwd: worker)`);
   const r = spawnSync('npx', args, { cwd: 'worker', stdio: 'inherit', shell: process.platform === 'win32' });
   process.exit(r.status ?? 1);
