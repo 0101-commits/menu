@@ -55,6 +55,17 @@ describe('App integration', () => {
     expect(screen.queryByText(/예약|길 ?찾기/)).not.toBeInTheDocument();
   });
 
+  it('폰에서 가게 정보를 끝까지 올리면 구역 탭이 선다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /테스트 식당/ }));
+    expect(await screen.findByRole('button', { name: '가게 정보 닫기' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: '가게 정보 구역' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '목록 크기 바꾸기 (현재 절반)' }));
+    expect(screen.getByRole('button', { name: '목록 크기 바꾸기 (현재 전체)' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: '가게 정보 구역' })).toBeInTheDocument();
+  });
+
   it('위치를 쓸 수 없으면 지금 갈 곳 추천이 까닭과 다시 찾기를 보인다', async () => {
     const user = userEvent.setup();
     render(<App />);

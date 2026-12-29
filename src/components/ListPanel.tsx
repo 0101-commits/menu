@@ -14,8 +14,16 @@
 //   목록 본문이 111px 밖에 안 남아 카드(173px) 한 장도 못 들어갔다.
 //   둘을 한 줄로 합쳐 56px 로 줄이고, 그 줄 전체가 드래그 손잡이가 된다 —
 //   잡을 곳이 44px 막대 하나뿐이라 사람들이 목록 본문을 당기다 새로고침을 시켰다.
+//
+// 2026-12 가게 정보도 끌린다
+//   가게 정보를 볼 때는 끌 곳이 없어(손잡이는 누르기만 됐다) 절반 높이에서 긴 내용을 읽어야 했다.
+//   시트 안에서 끌리는 자리는 표시로 정한다. 부품끼리 함수를 주고받지 않는다.
+//     data-grip        이름 줄. 어느 단계에서든 끌린다.
+//     data-sheet-body  본문. 다 올리기 전에는 밀면 시트가 먼저 커지고, 다 올린 뒤에는 스크롤된다.
+//     data-nodrag      시트를 끌지 않는 버튼.
+//   목록 본문에는 표시를 달지 않는다. 절반에서 지도를 보며 목록을 넘기는 것이 이 앱의 기본이다.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export type Snap = 'peek' | 'half' | 'full';
 
@@ -39,6 +47,34 @@ export function sheetInset(snap: Snap, viewportH: number): number {
   return viewportH * (snap === 'half' ? HALF_RATIO : FULL_RATIO);
 }
 
+const ORDER: Snap[] = ['peek', 'half', 'full'];
+/** 이만큼(px) 움직이기 전에는 누르는 것인지 끄는 것인지 정하지 않는다. */
+const SLOP = 4;
+/** 손을 뗄 때 이보다 빠르면(px/ms) 튕긴 것이다. 화면 반 뼘을 0.4초에 미는 부드러운 손짓까지 든다. */
+const FLICK = 0.3;
+
+/**
+ * 본문을 세로로 밀 때 시트가 움직이면 true, 본문이 스크롤되면 false.
+ * @param atTop 본문이 맨 위까지 올라와 있는지
+ * @param dy 손가락이 움직인 거리. 위로 밀면 음수다.
+ */
+export function sheetMoves(snap: Snap, atTop: boolean, dy: number): boolean {
+  if (snap === 'peek') return true;
+  return atTop && (snap === 'half' || dy > 0);
+}
+
+/**
+ * 손을 뗄 때 멈출 단계. 튕기면 그 방향의 다음 단계, 아니면 가장 가까운 단계.
+ * 가까운 쪽으로만 보내면 짧게 튕긴 손짓이 제자리로 돌아온다.
+ * @param speed 시트가 커지는 빠르기(px/ms). 줄어들면 음수다.
+ */
+export function snapAt(height: number, speed: number, viewportH: number): Snap {
+  const at = (s: Snap) => sheetInset(s, viewportH);
+  if (speed > FLICK) return ORDER.find((s) => at(s) > height) ?? 'full';
+  if (speed < -FLICK) return [...ORDER].reverse().find((s) => at(s) < height) ?? 'peek';
+  return ORDER.reduce((best, s) => (Math.abs(at(s) - height) < Math.abs(at(best) - height) ? s : best));
+}
+
 interface Props {
   snap: Snap;
   onSnapChange: (s: Snap) => void;
@@ -48,62 +84,114 @@ interface Props {
   children: React.ReactNode;
 }
 
-const ORDER: Snap[] = ['peek', 'half', 'full'];
+/** 손가락 하나가 시트에 닿아 있는 동안의 기록. */
+interface Press {
+  id: number;
+  x: number;
+  y: number;
+  /** 닿았을 때의 시트 높이. */
+  height: number;
+  /** 본문에서 시작했으면 그 본문. 이름 줄이나 손잡이면 null. */
+  body: HTMLElement | null;
+  /** 움직이지 않고 떼면 단계를 바꾸는 자리(목록 제목 줄). */
+  tap: boolean;
+  /** 시트가 가져간 손짓인지. 한 번 정하면 뗄 때까지 그대로다. */
+  taken: boolean;
+  /** 마지막 0.1초의 자리. 뗄 때 빠르기를 잰다. */
+  trail: { y: number; t: number }[];
+}
 
 export function ListPanel({ snap, onSnapChange, desktop, title, children }: Props) {
   const ref = useRef<HTMLElement>(null);
-  const [drag, setDrag] = useState<{ startY: number; startH: number; h: number } | null>(null);
+  const row = useRef<HTMLDivElement>(null);
+  /** 끄는 동안의 시트 높이. 끌지 않으면 null 이고 단계 높이를 쓴다. */
+  const [height, setHeight] = useState<number | null>(null);
+  const press = useRef<Press | null>(null);
+  /** 끌던 손을 뗀 때. 곧바로 따라오는 click 은 끌기의 끝이지 누르기가 아니다. */
+  const dropped = useRef(-Infinity);
 
-  // 드래그 effect 는 snap 을 deps 에 넣지 않는다(끌던 중에 리스너가 갈리면 놓친다).
-  // 탭으로 단계를 돌릴 때 필요한 "지금 단계" 는 ref 로 읽는다.
-  const snapRef = useRef(snap);
-  snapRef.current = snap;
+  // 듣는 함수를 끌던 중에 갈아 끼우면 움직임을 놓친다. 한 번만 달고, 지금 단계는 ref 로 읽는다.
+  const now = useRef({ snap, onSnapChange });
+  now.current = { snap, onSnapChange };
+  const cycle = useCallback(() => now.current.onSnapChange(ORDER[(ORDER.indexOf(now.current.snap) + 1) % ORDER.length]), []);
 
-  // 드래그 중에는 높이를 직접 잡고, 놓으면 가장 가까운 단계로 붙인다.
   useEffect(() => {
-    if (!drag) return;
-    const move = (e: PointerEvent) => {
-      const h = Math.min(window.innerHeight * FULL_RATIO, Math.max(64, drag.startH - (e.clientY - drag.startY)));
-      setDrag((d) => (d ? { ...d, h } : d));
-    };
-    const up = (e: PointerEvent) => {
-      // 놓는 순간의 좌표로 직접 판정한다. drag.h(상태)로 보면 마지막 pointermove 가
-      // 아직 반영되기 전이라 빠른 플릭이 "안 움직였다" 로 읽힌다 — 실측으로 200px 을
-      // 끌어 올린 제스처가 탭으로 처리돼 엉뚱한 단계로 갔다.
-      const dy = e.clientY - drag.startY;
+    const el = ref.current;
+    if (desktop || !el) return;
 
-      // 거의 안 움직였으면 끌기가 아니라 탭이다. 손잡이 막대(16px)만 누르게 두면
-      // 손가락으로 못 맞춘다 — 줄 전체가 탭 대상이 된다(버튼 자리는 위에서 제외했다).
-      if (Math.abs(dy) < 4) {
-        setDrag(null);
-        onSnapChange(ORDER[(ORDER.indexOf(snapRef.current) + 1) % ORDER.length]);
+    /** 이 손짓을 시트가 가져갈지. 옆으로 밀거나(앞뒤 가게로 넘기기) 본문이 스크롤될 차례면 놓아준다. */
+    const takes = (x: number, y: number): boolean => {
+      const p = press.current;
+      if (!p || p.taken) return Boolean(p);
+      const dx = x - p.x;
+      const dy = y - p.y;
+      if (Math.hypot(dx, dy) < SLOP) return false;
+      if (Math.abs(dx) > Math.abs(dy) || (p.body && !sheetMoves(now.current.snap, p.body.scrollTop < 1, dy))) {
+        press.current = null;
+        return false;
+      }
+      p.taken = true;
+      p.y = y; // 여기서부터 따라간다. 망설인 거리만큼 시트가 튀지 않게.
+      return true;
+    };
+    const heightAt = (p: Press, y: number) => Math.min(window.innerHeight * FULL_RATIO, Math.max(64, p.height - (y - p.y)));
+
+    const move = (e: PointerEvent) => {
+      const p = press.current;
+      if (!p || e.pointerId !== p.id || !takes(e.clientX, e.clientY)) return;
+      p.trail = [...p.trail.filter((s) => e.timeStamp - s.t < 100), { y: e.clientY, t: e.timeStamp }];
+      setHeight(heightAt(p, e.clientY));
+    };
+    const end = (e: PointerEvent) => {
+      const p = press.current;
+      if (!p || e.pointerId !== p.id) return;
+      press.current = null;
+      if (!p.taken) {
+        // 손잡이 막대(16px)만 누르게 두면 손가락으로 못 맞춘다. 목록에서는 제목 줄 전체가 누르는 자리다.
+        if (p.tap && e.type === 'pointerup') cycle();
         return;
       }
-      const vh = window.innerHeight;
-      const targets: [Snap, number][] = [
-        ['peek', PEEK_PX],
-        ['half', vh * HALF_RATIO],
-        ['full', vh * FULL_RATIO],
-      ];
-      const current = Math.min(vh * FULL_RATIO, Math.max(64, drag.startH - dy));
-      let best: Snap = 'half';
-      let bestDist = Infinity;
-      for (const [key, px] of targets) {
-        const d = Math.abs(px - current);
-        if (d < bestDist) { bestDist = d; best = key; }
-      }
-      setDrag(null);
-      onSnapChange(best);
+      dropped.current = e.timeStamp;
+      setHeight(null);
+      // 놓는 순간의 좌표로 판정한다. 상태(height)로 보면 마지막 움직임이 아직 반영되기 전이라
+      // 빠르게 튕긴 손짓이 안 움직인 것으로 읽힌다. 취소된 손짓에는 좌표가 없어 마지막 자리를 쓴다.
+      const y = e.type === 'pointerup' ? e.clientY : p.trail[p.trail.length - 1]?.y ?? p.y;
+      const from = p.trail.find((s) => e.timeStamp - s.t < 100);
+      const speed = from ? (from.y - y) / Math.max(1, e.timeStamp - from.t) : 0;
+      now.current.onSnapChange(snapAt(heightAt(p, y), speed, window.innerHeight));
     };
+    // 시트가 가져간 손짓에서는 브라우저가 본문을 스크롤하지 못하게 한다. 첫 움직임에서 막아야 듣는다.
+    const hold = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (t && takes(t.clientX, t.clientY) && e.cancelable) e.preventDefault();
+    };
+
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    el.addEventListener('touchmove', hold, { passive: false });
     return () => {
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      el.removeEventListener('touchmove', hold);
     };
-  }, [drag, onSnapChange]);
+  }, [desktop, cycle]);
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    dropped.current = -Infinity;
+    const t = e.target as HTMLElement;
+    if (!e.isPrimary || e.button !== 0 || t.closest('[data-nodrag], textarea, input')) return;
+    const title = row.current?.contains(t) ?? false;
+    const grip = title || Boolean(t.closest('[data-grip]'));
+    const body = grip ? null : t.closest<HTMLElement>('[data-sheet-body]');
+    // 마우스로 본문을 끄는 것은 글자 고르기다. 스크롤은 바퀴로 한다.
+    if (!grip && (!body || e.pointerType === 'mouse')) return;
+    press.current = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, height: ref.current?.getBoundingClientRect().height ?? 0,
+      body, tap: title && !t.closest('button'), taken: false, trail: [],
+    };
+  };
 
   if (desktop) {
     return (
@@ -114,35 +202,22 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
     );
   }
 
-  const cycle = () => onSnapChange(ORDER[(ORDER.indexOf(snap) + 1) % ORDER.length]);
-
   return (
     <aside
       ref={ref}
       className="absolute left-0 right-0 bottom-0 z-20 flex flex-col bg-surface shadow-2xl rounded-t-2xl overflow-hidden"
       style={{
-        height: drag ? `${drag.h}px` : HEIGHT[snap],
-        transition: drag ? 'none' : 'height .22s cubic-bezier(.32,.72,0,1)',
+        height: height != null ? `${height}px` : HEIGHT[snap],
+        transition: height != null ? 'none' : 'height .22s cubic-bezier(.32,.72,0,1)',
         paddingBottom: 'env(safe-area-inset-bottom)',
       }}
+      onPointerDown={onPointerDown}
+      onClickCapture={(e) => { if (e.timeStamp - dropped.current < 400) { e.preventDefault(); e.stopPropagation(); } }}
     >
-      <div
-        className="shrink-0 touch-none cursor-grab active:cursor-grabbing"
-        onPointerDown={(e) => {
-          // 이 줄 안에도 버튼이 선다. 버튼 위에서 시작한 눌림까지 드래그로 가로채면
-          // 포인터 캡처가 클릭을 삼켜 버튼이 안 눌린다.
-          if ((e.target as HTMLElement).closest('[data-nodrag]')) return;
-          (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-          const h = ref.current?.getBoundingClientRect().height ?? 0;
-          setDrag({ startY: e.clientY, startH: h, h });
-        }}
-      >
-        {/* 키보드·보조기술용 컨트롤. 포인터로는 이 줄 어디를 눌러도 같은 일이 일어나므로
-            (위 pointerup 의 탭 처리) 막대 자체는 작아도 된다. data-nodrag 로 두어야
-            눌림이 드래그로 가로채여 클릭이 삼켜지는 일이 없다. */}
+      <div ref={row} className="shrink-0 touch-none cursor-grab active:cursor-grabbing">
+        {/* 키보드, 보조기술, 손가락이 모두 쓰는 손잡이. 누르면 단계가 바뀌고 끌면 시트가 따라온다. */}
         <button
           type="button"
-          data-nodrag
           onClick={cycle}
           aria-label={`목록 크기 바꾸기 (현재 ${snap === 'peek' ? '접힘' : snap === 'half' ? '절반' : '전체'})`}
           className="w-full grid place-items-center h-4 pt-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-primary"
