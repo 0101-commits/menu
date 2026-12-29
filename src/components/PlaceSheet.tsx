@@ -260,7 +260,8 @@ export function PlaceSheet({
       )}
 
       {/* 가게가 바뀌면 본문을 새로 띄운다 — 스크롤을 맨 위로, 메모 칸도 그 가게 것으로. */}
-      <div key={place.placeId} ref={body} data-sheet-body className={`flex-1 overflow-y-auto overscroll-contain px-5 pb-6 ${full ? 'pt-4' : ''}`}>
+      {/* 사파리는 첫 움직임에서 스크롤할지 정해 버린다. 다 올리기 전에는 처음부터 꺼 두어야 본문 대신 시트가 커진다(손가락 둘로 키우기는 남김). */}
+      <div key={place.placeId} ref={body} data-sheet-body className={`flex-1 overflow-y-auto overscroll-contain px-5 pb-6 ${full ? 'pt-4' : snap ? 'touch-pinch-zoom' : ''}`}>
         <div data-spot="sum" />
         {(place.closed || place.infoChanged) && (
           <Callout.Root tone="warning" className="mb-3" role="status">

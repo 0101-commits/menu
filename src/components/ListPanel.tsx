@@ -50,6 +50,8 @@ export function sheetInset(snap: Snap, viewportH: number): number {
 const ORDER: Snap[] = ['peek', 'half', 'full'];
 /** 이만큼(px) 움직이기 전에는 누르는 것인지 끄는 것인지 정하지 않는다. */
 const SLOP = 4;
+/** 버튼과 링크는 손끝이 흔들려도 눌려야 한다. 아이폰이 스크롤을 시작하는 거리와 같다. */
+const TAP_SLOP = 10;
 /** 손을 뗄 때 이보다 빠르면(px/ms) 튕긴 것이다. 화면 반 뼘을 0.4초에 미는 부드러운 손짓까지 든다. */
 const FLICK = 0.3;
 
@@ -59,8 +61,7 @@ const FLICK = 0.3;
  * @param dy 손가락이 움직인 거리. 위로 밀면 음수다.
  */
 export function sheetMoves(snap: Snap, atTop: boolean, dy: number): boolean {
-  if (snap === 'peek') return true;
-  return atTop && (snap === 'half' || dy > 0);
+  return snap !== 'full' || (atTop && dy > 0);
 }
 
 /**
@@ -95,6 +96,8 @@ interface Press {
   body: HTMLElement | null;
   /** 움직이지 않고 떼면 단계를 바꾸는 자리(목록 제목 줄). */
   tap: boolean;
+  /** 이만큼 움직여야 끌기로 친다. */
+  slop: number;
   /** 시트가 가져간 손짓인지. 한 번 정하면 뗄 때까지 그대로다. */
   taken: boolean;
   /** 마지막 0.1초의 자리. 뗄 때 빠르기를 잰다. */
@@ -125,7 +128,7 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
       if (!p || p.taken) return Boolean(p);
       const dx = x - p.x;
       const dy = y - p.y;
-      if (Math.hypot(dx, dy) < SLOP) return false;
+      if (Math.hypot(dx, dy) < p.slop) return false;
       if (Math.abs(dx) > Math.abs(dy) || (p.body && !sheetMoves(now.current.snap, p.body.scrollTop < 1, dy))) {
         press.current = null;
         return false;
@@ -189,7 +192,7 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
     if (!grip && (!body || e.pointerType === 'mouse')) return;
     press.current = {
       id: e.pointerId, x: e.clientX, y: e.clientY, height: ref.current?.getBoundingClientRect().height ?? 0,
-      body, tap: title && !t.closest('button'), taken: false, trail: [],
+      body, tap: title && !t.closest('button'), slop: t.closest('button, a') ? TAP_SLOP : SLOP, taken: false, trail: [],
     };
   };
 

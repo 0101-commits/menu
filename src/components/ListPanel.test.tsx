@@ -19,9 +19,13 @@ class FingerEvent extends MouseEvent {
 Object.defineProperty(window, 'PointerEvent', { writable: true, configurable: true, value: FingerEvent });
 
 describe('본문을 밀 때 시트가 움직일지', () => {
-  it('절반에서는 본문이 맨 위일 때 위로든 아래로든 시트가 움직인다', () => {
-    expect(sheetMoves('half', true, -10)).toBe(true);
-    expect(sheetMoves('half', true, 10)).toBe(true);
+  it('다 올리기 전에는 본문을 어디까지 읽었든 시트가 움직인다', () => {
+    for (const snap of ['peek', 'half'] as const) {
+      for (const atTop of [true, false]) {
+        expect(sheetMoves(snap, atTop, -10)).toBe(true);
+        expect(sheetMoves(snap, atTop, 10)).toBe(true);
+      }
+    }
   });
 
   it('전체에서는 본문 맨 위에서 아래로 당길 때만 시트가 움직인다', () => {
@@ -29,14 +33,9 @@ describe('본문을 밀 때 시트가 움직일지', () => {
     expect(sheetMoves('full', true, -10)).toBe(false);
   });
 
-  it('본문을 내려 읽는 중이면 본문이 스크롤된다', () => {
+  it('전체에서 본문을 내려 읽는 중이면 본문이 스크롤된다', () => {
     expect(sheetMoves('full', false, 10)).toBe(false);
-    expect(sheetMoves('half', false, 10)).toBe(false);
-    expect(sheetMoves('half', false, -10)).toBe(false);
-  });
-
-  it('접힌 시트는 언제나 끌린다', () => {
-    expect(sheetMoves('peek', false, -10)).toBe(true);
+    expect(sheetMoves('full', false, -10)).toBe(false);
   });
 });
 
@@ -70,10 +69,14 @@ function drag(el: Element, [x0, y0]: number[], [x1, y1]: number[]) {
 
 function setup(snap: Snap, scrollTop = 0) {
   const onSnapChange = vi.fn();
+  const onVisit = vi.fn();
   render(
     <ListPanel snap={snap} onSnapChange={onSnapChange} desktop={false}>
       <header data-grip>이름 줄</header>
-      <div data-sheet-body>본문</div>
+      <div data-sheet-body>
+        본문
+        <button type="button" onClick={onVisit}>가 봤어요</button>
+      </div>
     </ListPanel>,
   );
   const aside = screen.getByText('이름 줄').closest('aside')!;
@@ -81,7 +84,7 @@ function setup(snap: Snap, scrollTop = 0) {
   aside.getBoundingClientRect = () => ({ height: { peek: 92, half: 399, full: 707 }[snap] }) as DOMRect;
   const body = screen.getByText('본문');
   body.scrollTop = scrollTop;
-  return { onSnapChange, aside, body, name: screen.getByText('이름 줄'), handle: screen.getByRole('button', { name: /목록 크기 바꾸기/ }) };
+  return { onSnapChange, onVisit, button: screen.getByRole('button', { name: '가 봤어요' }), aside, body, name: screen.getByText('이름 줄'), handle: screen.getByRole('button', { name: /목록 크기 바꾸기/ }) };
 }
 
 describe('시트 끌기', () => {
@@ -133,6 +136,22 @@ describe('시트 끌기', () => {
     const { body, onSnapChange } = setup('full', 240);
     drag(body, [195, 200], [195, 500]);
     expect(onSnapChange).not.toHaveBeenCalled();
+  });
+
+  it('버튼을 누르다 손끝이 조금 흔들려도 눌린다', () => {
+    const { button, onVisit, onSnapChange } = setup('half');
+    drag(button, [195, 700], [195, 691]);
+    fireEvent.click(button);
+    expect(onVisit).toHaveBeenCalledTimes(1);
+    expect(onSnapChange).not.toHaveBeenCalled();
+  });
+
+  it('버튼 위에서 시작해도 밀면 시트가 움직이고 버튼은 안 눌린다', () => {
+    const { button, onVisit, onSnapChange } = setup('half');
+    drag(button, [195, 700], [195, 450]);
+    fireEvent.click(button);
+    expect(onSnapChange).toHaveBeenCalledExactlyOnceWith('full');
+    expect(onVisit).not.toHaveBeenCalled();
   });
 
   it('옆으로 밀면 시트는 가만히 있는다', () => {

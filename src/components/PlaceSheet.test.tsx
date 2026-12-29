@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlaceSheet } from './PlaceSheet';
@@ -67,6 +67,25 @@ describe('폰 가게 정보 머리', () => {
     expect(scrollTo).toHaveBeenCalled();
     const on = tabs()!.querySelectorAll('[aria-current]');
     expect([...on].map((b) => b.textContent)).toEqual(['메뉴']);
+  });
+
+  it('누른 탭은 키보드로 본문에 들어가면 놓는다', async () => {
+    const { container } = render(<PlaceSheet {...base} ratings={ratings} snap="full" />);
+    await userEvent.setup().click(within(tabs()!).getByRole('button', { name: '영업시간' }));
+    const body = container.querySelector('[data-sheet-body]')!;
+    fireEvent.focusIn(body.querySelector('button, a')!);
+    fireEvent.scroll(body); // jsdom 은 자리를 재지 않아 모든 구역이 선에 닿은 것으로 나온다. 그러면 마지막 구역이다.
+    expect(tabs()!.querySelector('[aria-current]')).toHaveTextContent('위치');
+  });
+
+  it('다 올리기 전에는 본문에서 브라우저 스크롤을 끄고, 손가락 둘로 키우기만 둔다', () => {
+    const { container, rerender } = render(<PlaceSheet {...base} ratings={ratings} snap="half" />);
+    const body = container.querySelector('[data-sheet-body]')!;
+    expect(body).toHaveClass('touch-pinch-zoom');
+    rerender(<PlaceSheet {...base} ratings={ratings} snap="full" />);
+    expect(body).not.toHaveClass('touch-pinch-zoom');
+    rerender(<PlaceSheet {...base} ratings={ratings} />);
+    expect(body).not.toHaveClass('touch-pinch-zoom');
   });
 
   it('탭은 본문에 있는 구역하고만 짝을 이룬다', () => {

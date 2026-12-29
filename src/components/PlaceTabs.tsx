@@ -8,6 +8,9 @@ export interface Spot { key: string; label: string }
 /** 본문 위 끝에서 이만큼 아래에 선이 있다고 보고, 그 선을 지난 마지막 구역을 지금 구역으로 친다. */
 const LINE = 24;
 
+/** 본문에 다시 손댄 것으로 치는 신호. focusin 은 키보드로 본문에 들어온 때다. */
+const HANDS = ['pointerdown', 'wheel', 'keydown', 'focusin'];
+
 /** 지금 켤 구역. 맨 아래까지 내렸으면 짧아서 선에 못 닿은 마지막 구역이다. */
 export function currentSpot(spots: { key: string; top: number }[], atEnd: boolean): string {
   const passed = atEnd ? spots : spots.filter((spot) => spot.top <= LINE);
@@ -36,10 +39,10 @@ export function PlaceTabs({ spots, body }: { spots: Spot[]; body: React.RefObjec
     const free = () => { held.current = false; };
     read();
     el.addEventListener('scroll', read, { passive: true });
-    for (const type of ['pointerdown', 'wheel', 'keydown']) el.addEventListener(type, free, { passive: true });
+    for (const type of HANDS) el.addEventListener(type, free, { passive: true });
     return () => {
       el.removeEventListener('scroll', read);
-      for (const type of ['pointerdown', 'wheel', 'keydown']) el.removeEventListener(type, free);
+      for (const type of HANDS) el.removeEventListener(type, free);
     };
   }, [body, spots.length]);
 
