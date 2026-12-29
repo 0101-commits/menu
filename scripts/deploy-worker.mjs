@@ -1,4 +1,5 @@
-// 평점 Worker(worker/)를 배포한다. 손으로 `wrangler deploy` 하지 말고 이걸 쓴다.
+// 평점 Worker(worker/)를 배포한다. 평소에는 main 에 병합하면 Cloudflare 가 시험(npm run ci:build)을 돌리고, 통과하면
+// 이 스크립트(npm run ci:deploy)로 올린다. 손으로 부르는 것은 자동 배포가 멈췄을 때만. `wrangler deploy` 를 바로 부르지 않는다.
 //
 // 왜: /health 가 「지금 떠 있는 게 어느 코드인가」에 답하려면 배포본에 표식이 있어야 한다.
 // 예전에는 worker/index.js 에 BUILT_AT = '2026-09-21' 을 손으로 박았는데, 그 뒤 네 번의 배포에서
@@ -6,7 +7,7 @@
 // (--var 는 wrangler.toml 의 [vars] 를 같은 이름만 덮고 나머지는 그대로 둔다).
 //
 // 사용:
-//   npm run worker:deploy                 배포
+//   npm run worker:deploy                 배포(main 과 똑같은 폴더에서만. 옛 사본이 운영을 덮지 않게)
 //   npm run worker:deploy -- --dry-run    올리지 않고 묶기만(로그인 불필요)
 //
 // 배포 확인: curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
@@ -25,9 +26,18 @@ export function deployVars({ sha, dirty, now = new Date() }) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const sha = git('rev-parse', '--short', 'HEAD');
+  const ci = process.env.WORKERS_CI_COMMIT_SHA; // Cloudflare 자동 배포가 넣어 준다
+  const sha = ci ? ci.slice(0, 7) : git('rev-parse', '--short', 'HEAD');
   const dirty = Boolean(git('status', '--porcelain', '--', 'worker', 'shared'));
   if (dirty) console.warn('worker/ 또는 shared/ 에 커밋하지 않은 변경이 있습니다. 표식에 -dirty 가 붙습니다.');
+
+  if (!ci && !process.argv.includes('--dry-run')) {
+    git('fetch', '-q', 'origin', 'main');
+    if (dirty || git('rev-parse', 'HEAD') !== git('rev-parse', 'FETCH_HEAD')) {
+      console.error('이 폴더가 main 과 다릅니다. main 에 병합하면 자동으로 배포됩니다.');
+      process.exit(1);
+    }
+  }
 
   const vars = deployVars({ sha, dirty }).flatMap((v) => ['--var', v]);
   const args = ['--yes', 'wrangler@4.153.0', 'deploy', ...vars, ...process.argv.slice(2)];

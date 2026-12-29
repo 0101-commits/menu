@@ -125,17 +125,17 @@ node scripts/build-places.mjs --from-existing   # 새 수집 없이 필드만 �
 
 없어도 앱은 그대로 돈다. 이 두 가지만 꺼진다.
 
-**워커를 고치면 손으로 배포해야 한다. CI 는 워커를 배포하지 않는다** — 레포에
-`CLOUDFLARE_API_TOKEN` 이 없고, 실행될 수 없는 워크플로는 부채이므로 만들지 않았다.
+**main 에 병합하면 Cloudflare 가 시험을 돌리고, 통과하면 워커를 배포한다**(`worker/`, `shared/` 가 바뀐 때만).
+결과는 커밋의 검사 「Workers Builds: matpin-ratings」에 나온다. 실패하면 운영은 앞 버전 그대로다.
+자동 배포가 멈췄을 때만 main 을 받은 폴더에서 `npm run worker:deploy` 로 올린다.
 
 ```bash
-npm run worker:deploy        # = cd worker && wrangler deploy + 배포본 표식(커밋·날짜)
 curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
 ```
 
 `/health` 의 `commit` 이 `git rev-parse --short HEAD` 와 다르거나 비어 있으면 옛 배포본(또는 표식 없이 올린
 배포본)이 떠 있는 것이다(구글 칸이 안 뜨던 원인이 매번 이것이었다). `wrangler deploy` 를 직접 부르면
-표식이 비므로 `npm run worker:deploy` 로 올린다. 처음 세팅은
+표식이 빈다. 처음 세팅은
 [`worker/wrangler.toml`](worker/wrangler.toml) 머리말 주석.
 
 | 라우트 | 하는 일 |
