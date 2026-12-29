@@ -22,7 +22,9 @@
     "build:meta": "node scripts/build-meta.mjs",
     "google:fill": "node scripts/google-fill.mjs",
     "google:verify": "node scripts/google-verify-match.mjs",
-    "worker:deploy": "node scripts/deploy-worker.mjs"
+    "worker:deploy": "node scripts/deploy-worker.mjs",
+    "ci:build": "npm run test:rules",
+    "ci:deploy": "npm run worker:deploy"
   },
   "dependencies": {
     "@seed-design/css": "^2.8.0",

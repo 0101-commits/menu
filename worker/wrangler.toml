@@ -1,9 +1,8 @@
 # 온디맨드 평점 Worker.
 #
-# ⚠ 이 워커를 고쳤으면 **손으로 배포해야 한다.** CI 는 워커를 배포하지 않는다
-#   (레포에 CLOUDFLARE_API_TOKEN 이 없다 — 실행될 수 없는 워크플로는 부채라 만들지 않았다).
-#
-#   npm run worker:deploy      (레포 맨 위에서. scripts/deploy-worker.mjs)
+# 배포: main 에 병합하면 Cloudflare 가 시험을 돌리고, 통과하면 올린다(worker/, shared/ 가 바뀐 때만). 병합이 곧 배포다.
+#   결과 = 커밋의 검사 「Workers Builds: matpin-ratings」. 실패하면 운영은 앞 버전 그대로다.
+#   자동 배포가 멈췄을 때만 손으로: npm run worker:deploy (main 을 받은 폴더에서. scripts/deploy-worker.mjs)
 #   그냥 `wrangler deploy` 하면 배포본 표식(DEPLOY_SHA·DEPLOY_AT)이 비어 /health 로 배포본을 가리지 못한다.
 #
 #   배포 확인:
@@ -18,7 +17,7 @@
 #      출력된 id 를 아래 kv_namespaces 의 id 에 넣는다.
 #   2) 구글 키(선택)    npx wrangler secret put GOOGLE_PLACES_KEY
 #      넣지 않으면 구글 칸만 꺼지고 네이버·카카오는 그대로 된다. cron 도 조용히 쉰다.
-#   3) 배포             npm run worker:deploy
+#   3) 배포             main 에 병합
 #   4) 앱에 연결        레포 Settings > Secrets and variables > Actions > Variables 에
 #                       VITE_RATINGS_API = https://<배포주소>/
 #                       구글까지 쓰면 VITE_GOOGLE_RATINGS = 1
