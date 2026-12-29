@@ -175,4 +175,71 @@ describe('시트 끌기', () => {
     fireEvent.pointerDown(body, { pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch', clientX: 195, clientY: 500 });
     expect(fireEvent.touchMove(body, { touches: [{ clientX: 195, clientY: 480 }] })).toBe(true); // 안 막음
   });
+
+  describe('브라우저가 먼저 가져간 손짓(아주 천천히 당기거나 버튼 위에서 당길 때)', () => {
+    /** 첫 움직임 뒤 브라우저가 가져가고, 손가락은 끝까지 움직인 뒤 뗀다. */
+    const lost = (el: Element, y0: number, y1: number, during: () => void = () => {}, fingers = 1) => {
+      const at = (clientY: number) => ({ pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch', clientX: 195, clientY });
+      const spots = (clientY: number) => Array.from({ length: fingers }, () => ({ clientX: 195, clientY }));
+      fireEvent.pointerDown(el, at(y0));
+      fireEvent.pointerMove(el, at(y0 + Math.sign(y1 - y0)));
+      fireEvent.pointerCancel(el, at(0));
+      during();
+      fireEvent.touchMove(el, { touches: spots(y1), cancelable: false });
+      fireEvent.touchEnd(el, { touches: [], changedTouches: spots(y1) });
+    };
+
+    it('맨 위에서 충분히 당겼으면 뗄 때 절반으로 줄어든다', () => {
+      const { body, button, onSnapChange } = setup('full');
+      lost(body, 200, 260);
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith('half');
+      lost(button, 200, 260);
+      expect(onSnapChange).toHaveBeenCalledTimes(2);
+    });
+
+    it('시트가 따라가기 시작한 뒤에 가져가도 뗄 때 절반으로 줄어든다', () => {
+      const { body, onSnapChange } = setup('full');
+      const at = (clientY: number) => ({ pointerId: 1, isPrimary: true, button: 0, pointerType: 'touch', clientX: 195, clientY });
+      const spot = (clientY: number) => [{ clientX: 195, clientY }];
+      fireEvent.pointerDown(body, at(200));
+      fireEvent.touchMove(body, { touches: spot(208), cancelable: false }); // 막을 수 없는 움직임 = 브라우저가 이미 가져갔다
+      fireEvent.pointerCancel(body, at(0));
+      fireEvent.touchMove(body, { touches: spot(300), cancelable: false });
+      fireEvent.touchEnd(body, { touches: [], changedTouches: spot(300) });
+      expect(onSnapChange).toHaveBeenLastCalledWith('half');
+    });
+
+    it('조금만 당겼거나 위로 밀었으면 그대로 둔다', () => {
+      const { body, onSnapChange } = setup('full');
+      lost(body, 200, 230);
+      lost(body, 500, 200);
+      expect(onSnapChange).not.toHaveBeenCalled();
+    });
+
+    it('읽는 중이거나, 넘겨 보다 되돌아온 손짓이면 그대로 둔다', () => {
+      const read = setup('full', 240);
+      lost(read.body, 200, 400);
+      expect(read.onSnapChange).not.toHaveBeenCalled();
+      read.body.scrollTop = 0;
+      lost(read.body, 200, 400, () => {
+        read.body.scrollTop = 90;
+        fireEvent.touchMove(read.body, { touches: [{ clientX: 195, clientY: 110 }], cancelable: false });
+        read.body.scrollTop = 0;
+      });
+      expect(read.onSnapChange).not.toHaveBeenCalled();
+    });
+
+    it('두 손가락으로 키우는 중이면 그대로 둔다', () => {
+      const { body, onSnapChange } = setup('full');
+      lost(body, 200, 400, undefined, 2);
+      expect(onSnapChange).not.toHaveBeenCalled();
+    });
+
+    it('시트가 가져간 손짓이면 두 번 줄이지 않는다', () => {
+      const { body, onSnapChange } = setup('full');
+      drag(body, [195, 200], [195, 500]);
+      fireEvent.touchEnd(body, { touches: [], changedTouches: [{ clientX: 195, clientY: 500 }] });
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith('half');
+    });
+  });
 });

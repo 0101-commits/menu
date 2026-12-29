@@ -52,6 +52,8 @@ const ORDER: Snap[] = ['peek', 'half', 'full'];
 const SLOP = 4;
 /** 버튼과 링크는 손끝이 흔들려도 눌려야 한다. 아이폰이 스크롤을 시작하는 거리와 같다. */
 const TAP_SLOP = 10;
+/** 전체 맨 위에서 이만큼(px) 당겼으면, 그 손짓을 브라우저가 먼저 가져갔더라도 뗄 때 시트를 줄인다. */
+const PULL = 48;
 /** 손을 뗄 때 이보다 빠르면(px/ms) 튕긴 것이다. 화면 반 뼘을 0.4초에 미는 부드러운 손짓까지 든다. */
 const FLICK = 0.3;
 
@@ -110,6 +112,11 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
   /** 끄는 동안의 시트 높이. 끌지 않으면 null 이고 단계 높이를 쓴다. */
   const [height, setHeight] = useState<number | null>(null);
   const press = useRef<Press | null>(null);
+  /**
+   * 전체 맨 위에서 시작한 손짓의 첫 자리. 사파리는 첫 움직임 한 번으로 스크롤할지 정해 버려서, 아주 천천히 당기거나
+   * 버튼 위에서 당기면 본문만 고무줄처럼 늘어난다. 그런 손짓은 따라가지는 못해도 뗄 때 줄여 준다.
+   */
+  const pull = useRef<{ x: number; y: number; body: HTMLElement } | null>(null);
   /** 끌던 손을 뗀 때. 곧바로 따라오는 click 은 끌기의 끝이지 누르기가 아니다. */
   const dropped = useRef(-Infinity);
 
@@ -149,6 +156,7 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
       const p = press.current;
       if (!p || e.pointerId !== p.id) return;
       press.current = null;
+      if (e.type === 'pointerup') pull.current = null; // 끝까지 시트 차지였다. 취소면 브라우저가 가져간 것이라 남겨 둔다.
       if (!p.taken) {
         // 손잡이 막대(16px)만 누르게 두면 손가락으로 못 맞춘다. 목록에서는 제목 줄 전체가 누르는 자리다.
         if (p.tap && e.type === 'pointerup') cycle();
@@ -166,23 +174,35 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
     // 시트가 가져간 손짓에서는 브라우저가 본문을 스크롤하지 못하게 한다. 첫 움직임에서 막아야 듣는다.
     const hold = (e: TouchEvent) => {
       const t = e.touches[0];
+      if (e.touches.length > 1 || (pull.current?.body.scrollTop ?? 0) > 1) pull.current = null; // 키우는 중이거나 이미 넘겨 봤다
       if (t && takes(t.clientX, t.clientY) && e.cancelable) e.preventDefault();
+    };
+
+    const release = (e: TouchEvent) => {
+      const s = pull.current;
+      const t = e.changedTouches[0];
+      pull.current = null;
+      if (!s || !t || s.body.scrollTop > 1 || window.getSelection()?.isCollapsed === false) return;
+      if (t.clientY - s.y >= PULL && t.clientY - s.y > Math.abs(t.clientX - s.x)) now.current.onSnapChange('half');
     };
 
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
     el.addEventListener('touchmove', hold, { passive: false });
+    el.addEventListener('touchend', release, { passive: true });
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       el.removeEventListener('touchmove', hold);
+      el.removeEventListener('touchend', release);
     };
   }, [desktop, cycle]);
 
   const onPointerDown = (e: React.PointerEvent) => {
     dropped.current = -Infinity;
+    pull.current = null;
     const t = e.target as HTMLElement;
     if (!e.isPrimary || e.button !== 0 || t.closest('[data-nodrag], textarea, input')) return;
     const title = row.current?.contains(t) ?? false;
@@ -190,6 +210,7 @@ export function ListPanel({ snap, onSnapChange, desktop, title, children }: Prop
     const body = grip ? null : t.closest<HTMLElement>('[data-sheet-body]');
     // 마우스로 본문을 끄는 것은 글자 고르기다. 스크롤은 바퀴로 한다.
     if (!grip && (!body || e.pointerType === 'mouse')) return;
+    if (body && snap === 'full' && body.scrollTop < 1) pull.current = { x: e.clientX, y: e.clientY, body };
     press.current = {
       id: e.pointerId, x: e.clientX, y: e.clientY, height: ref.current?.getBoundingClientRect().height ?? 0,
       body, tap: title && !t.closest('button'), slop: t.closest('button, a') ? TAP_SLOP : SLOP, taken: false, trail: [],
