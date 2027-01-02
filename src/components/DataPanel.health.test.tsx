@@ -51,7 +51,7 @@ describe('DataPanel — 평점 조회 기능 상태', () => {
 describe('googleStatus', () => {
   const base = { ok: true, routes: [], builtAt: '', commit: '' };
   it('키가 없으면 설정 안 됨', () => {
-    expect(googleStatus({ ...base, google: false })).toEqual({ ok: false, text: '구글 설정 안 됨' });
+    expect(googleStatus({ ...base, google: false })).toEqual({ ok: false, text: '구글 평점은 새로 받지 않음' });
   });
   it('기록이 없으면(옛 Worker) 키가 있다는 것만 말한다', () => {
     expect(googleStatus({ ...base, google: true })).toEqual({ ok: true, text: '구글 사용 가능' });

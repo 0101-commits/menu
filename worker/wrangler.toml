@@ -7,7 +7,7 @@
 #
 #   배포 확인:
 #     curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
-#     → {"ok":true,"google":true,"routes":["/","/google","/health"],"builtAt":"2026-12-12","commit":"abc1234",...}
+#     → {"ok":true,"google":false,"routes":["/","/google","/health"],"builtAt":"2026-12-12","commit":"abc1234",...}
 #     commit 이 `git rev-parse --short HEAD` 와 다르거나 비어 있으면 옛 배포본이 떠 있는 것이다.
 #     (Origin 헤더 없이 부르면 403 이다 — 다른 라우트와 같은 규칙이다.)
 #
@@ -48,11 +48,12 @@ preview_urls = false
 ALLOWED_ORIGINS = "https://matpin.pages.dev,https://0101-commits.github.io,http://localhost:5173"
 
 # 구글 하루 상한. **온디맨드와 롤링 갱신이 이 한 개를 나눠 쓴다.**
-# 32 × 31일 = 992 로 무료 한도(월 1,000) 안이다. 0 이면 구글을 부르지 않는다.
+# 0 = 끔. 2027-01-02 에 껐다(구글이 유료 계정을 요구해 쓰지 않기로 함). 받아 둔 평점은 그대로 보인다.
+# 다시 켜려면 키를 넣고(맨 위 2번) 32 로 바꾼다. 32 × 31일 = 992 로 무료 한도(월 1,000) 안이다.
 # cron 은 18:30 UTC 에 돌아 그날 남은 몫만 쓴다 — 사용자가 먼저, 갱신이 나중이다.
 # 셈은 아래 Durable Object(QUOTA)가 정확히 한다. 그래도 요금의 진짜 상한은
 # Google Cloud 콘솔 > API 및 서비스 > 할당량에서 Place Details 일일 한도로 걸어야 한다.
-DAILY_GOOGLE_LIMIT = "32"
+DAILY_GOOGLE_LIMIT = "0"
 DAILY_REFRESH = "33"
 # 며칠 지난 값을 "낡았다" 로 볼지. 본 순간 갱신의 기준이다.
 REFRESH_AFTER_DAYS = "30"

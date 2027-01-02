@@ -224,6 +224,24 @@ test('구글 상한이 0 이면 구글을 부르지 않는다', async () => {
   assert.equal(hits.google, 0);
 });
 
+// 2027-01-02 구글을 껐다(유료 계정이 필요해서). 끈 뒤에도 전에 받아 둔 평점은 계속 보여야 한다.
+test('구글을 끄면(상한 0, 또는 키를 지움) 부르지 않고, 받아 둔 평점은 주고, 지난 실패는 보여 주지 않는다', async () => {
+  for (const [name, off] of Object.entries({ '상한 0': { DAILY_GOOGLE_LIMIT: '0' }, '키를 지움': { GOOGLE_PLACES_KEY: undefined } })) {
+    const kv = fakeKv({ ...stale(3), 'stat:google': { errAt: '2027-01-02T05:49:21.206Z', error: 'HTTP 403' } });
+    const env = makeEnv({ RATINGS: kv, QUOTA: await fakeQuota(), ...off });
+    const mod = await isolate();
+    assert.equal((await (await call(mod, env, '/?g=G0')).json()).google?.score, 4, `${name}: 받아 둔 값(한 곳)`);
+    assert.equal(Object.keys(await (await call(mod, env, list(0, 3))).json()).length, 3, `${name}: 받아 둔 값(목록)`);
+    // 구글이 빠졌다고 반쪽 결과로 치지 않는다. 네이버와 카카오만으로 다 받은 것이라 한 달 담아 둔다
+    await call(mod, env, '/?n=1&k=2&g=NEW');
+    await settle();
+    assert.ok(kv.m.has('r:1|2|NEW'), `${name}: 다 받은 결과를 담아 둠`);
+    assert.equal(hits.google, 0, name);
+    const h = await (await call(mod, env, '/health')).json();
+    assert.deepEqual([h.google, h.googleErrAt, h.googleError], [false, '', ''], name);
+  }
+});
+
 test('KV 읽기가 막힌 날에도 네이버·카카오는 답하고 구글은 부르지 않는다', async () => {
   const kv = fakeKv();
   kv.get = async () => { throw new Error('KV get limit'); };

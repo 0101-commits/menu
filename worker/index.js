@@ -118,6 +118,10 @@ async function overQuota(env, key, limit) {
 
 const googleLimit = (env) => Number(env.DAILY_GOOGLE_LIMIT ?? 30);
 
+// 구글을 부르는 상태인지. 키가 없거나 하루 상한이 0 이면 끈 것이다.
+// 꺼도 새로 부르지 않을 뿐, 받아 둔 값(g:)은 그대로 보여 준다.
+const googleOn = (env) => Boolean(env.GOOGLE_PLACES_KEY) && googleLimit(env) > 0;
+
 // 구글 호출 결과를 남기는 한 곳. 예전에는 실패를 catch 가 그냥 삼키고 /health 는 키가 「있는지」만 답해,
 // 키가 거절돼(403) 갱신 성공이 0건인 것을 화면도 /health 도 알려 주지 않았다(2026-12).
 // 마지막 성공·실패 시각을 KV 한 키(stat:google)에 두고 /health 가 그대로 보여 준다.
@@ -202,7 +206,7 @@ async function collect(env, { n, k, g }) {
       })(),
     );
   }
-  if (g && env.GOOGLE_PLACES_KEY) {
+  if (g) {
     jobs.push(
       (async () => {
         // 이미 받아 둔 값이 있으면 API 를 안 부른다. 채우는 건 scripts/google-fill.mjs 의
@@ -212,6 +216,8 @@ async function collect(env, { n, k, g }) {
         try { seeded = await env.RATINGS.get(`g:${g}`, 'json'); } catch { return; } // 받아 둔 값이 있는지 모르면 부르지 않는다
         if (seeded && !seeded.gone) { out.google = seeded; return; }
         if (seeded?.gone) { gone.add('google'); return; } // 사라진 장소. 90일 동안 다시 묻지 않는다.
+
+        if (!googleOn(env)) return; // 끈 상태. 받아 둔 값만 준다
 
         // 채워지지 않은 곳(새로 늘어난 가게 등)만 그때그때 받는다.
         // 온디맨드와 롤링 갱신이 같은 카운터를 나눠 쓴다.
@@ -297,7 +303,7 @@ async function googleByIds(env, url, cors, ctx) {
   // 무료 한도를 쓰지 않고, 보는 가게는 보는 순간 한 번 낡은 채로 보인 뒤 다음부터 새 값이 된다.
   // 한 번에 몇 건만 집는다. 목록 한 장(40건)이 전부 낡았다고 40건을 한꺼번에 태우지 않는다.
   const pick = stale.filter((id) => !_refreshing.has(id)).slice(0, Number(env.VIEW_REFRESH_MAX ?? 5));
-  if (ctx && pick.length && env.GOOGLE_PLACES_KEY) {
+  if (ctx && pick.length && googleOn(env)) {
     for (const id of pick) _refreshing.add(id);
     ctx.waitUntil(refreshSome(env, pick).finally(() => { for (const id of pick) _refreshing.delete(id); }));
   }
@@ -334,12 +340,12 @@ export default {
 
     if (url.pathname === '/health') {
       // 키가 「있다」와 「된다」는 다르다. 마지막 성공·실패 시각을 같이 준다(키 값은 절대 안 준다).
-      const g = env.GOOGLE_PLACES_KEY ? await googleStat(env) : null;
+      const g = googleOn(env) ? await googleStat(env) : null;
       return json(
         {
           ok: true,
           counter: Boolean(env.QUOTA), // 하루 몫을 세는 곳이 붙었는지. 없으면 구글을 부르지 않는다.
-          google: Boolean(env.GOOGLE_PLACES_KEY), // 키가 붙었는지만. 값은 절대 안 준다.
+          google: googleOn(env), // 구글을 부르는 상태인지만. 키 값은 절대 안 준다.
           googleOkAt: g?.okAt ?? '',
           googleErrAt: g?.errAt ?? '',
           googleError: g?.error ?? '',
@@ -392,7 +398,7 @@ export default {
     // 요청한 소스가 전부 채워졌을 때만 30 일을 준다.
     // 구글 일일 한도가 소진된 뒤의 응답은 {naver, kakao} 뿐인데, 이걸 30 일 캐시하면
     // 그 가게의 구글 평점이 한 달 내내 비어 있게 된다. 부분 결과는 한 시간만 둔다.
-    const wanted = [q.n && 'naver', q.k && 'kakao', q.g && env.GOOGLE_PLACES_KEY && 'google'].filter(Boolean);
+    const wanted = [q.n && 'naver', q.k && 'kakao', q.g && googleOn(env) && 'google'].filter(Boolean);
     const complete = wanted.length > 0 && wanted.every((k) => out[k]);
     // 물은 곳이 모두 「없는 가게」라고 답했으면 그것도 잠깐 기억한다. 같은 번호를 되풀이해 몫을 쓰지 않는다.
     const allGone = wanted.length > 0 && wanted.every((k) => gone.has(k));
@@ -459,7 +465,7 @@ async function refreshSome(env, gids) {
 }
 
 async function refreshOldest(env) {
-  if (!env.GOOGLE_PLACES_KEY) return; // 키가 없으면 조용히 끝낸다
+  if (!googleOn(env)) return; // 끈 상태면 조용히 끝낸다
 
   const n = Number(env.DAILY_REFRESH ?? 33);
   if (!(n > 0)) return;

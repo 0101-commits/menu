@@ -112,7 +112,7 @@ export interface WorkerHealth {
  * 0건이어도 화면이 「사용 가능」이라고만 해서 몇 달 동안 아무도 몰랐다(2026-12).
  */
 export function googleStatus(health: WorkerHealth): { ok: boolean; text: string } {
-  if (!health.google) return { ok: false, text: '구글 설정 안 됨' };
+  if (!health.google) return { ok: false, text: '구글 평점은 새로 받지 않음' };
   const okAt = Date.parse(health.googleOkAt ?? '');
   const errAt = Date.parse(health.googleErrAt ?? '');
   const hasOk = Number.isFinite(okAt);
