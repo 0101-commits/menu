@@ -142,7 +142,7 @@ curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
 |---|---|
 | `GET /?n=&k=&g=` | 한 곳을 그때그때 조회. 캐시에 없으면 실제로 부른다 |
 | `GET /google?ids=a,b,c` | 이미 받아 둔 구글 값만 돌려준다. **구글 API 를 안 부른다(요금 0).** 한 번에 60개, 키는 구글 place ID |
-| `GET /health` | 배포본 표식(커밋·날짜)·구글 키 유무·구글 호출 마지막 성공(`googleOkAt`)·실패(`googleErrAt`, `googleError`) 시각. 키 값은 안 준다 |
+| `GET /health` | 배포본 표식(커밋·날짜)·구글을 켜 두었는지·구글 호출 마지막 성공(`googleOkAt`)·실패(`googleErrAt`, `googleError`) 시각. 키 값은 안 준다 |
 
 구글 키가 「붙어 있다」와 「먹힌다」는 다르다. 데이터 패널의 「구글 …」 줄은 `/health` 의 마지막 성공·실패
 시각으로 정한다 — 마지막이 실패면 「구글 평점 갱신 실패 중, 마지막 성공 M월 D일」이 뜬다. GitHub 쪽 키는
@@ -150,6 +150,9 @@ curl -H "Origin: https://matpin.pages.dev" https://<배포주소>/health
 열고 다시 성공하면 닫는다(`scripts/lib/ci-report.mjs`). 키를 새로 만드는 일은 Google Cloud 콘솔에서 사람이 한다.
 
 #### 구글 평점을 채우고 굴리는 법
+
+2027-01-02부터 꺼 두었다. 구글이 유료 계정을 요구해서다. 전에 받아 둔 평점은 그대로 보이고, 새로 늘어난 가게에는 구글 평점이 없다.
+다시 켜려면 키를 GitHub 비밀값과 Worker에 넣고 `worker/wrangler.toml`의 `DAILY_GOOGLE_LIMIT`를 32로 바꾼다.
 
 값은 KV 에만 둔다(`g:{구글 place ID}`). 공개 레포에 넣지 않는다 — 구글 약관이
 Places API 에서 캐시를 허용한 건 위경도뿐이다.
