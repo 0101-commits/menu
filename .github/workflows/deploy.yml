@@ -68,10 +68,24 @@ jobs:
     env:
       HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
+      # 이 작업은 배포 키를 쓴다. 저장소에서는 설치 목록 두 파일만 받는다.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /package-lock.json
+
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           check-latest: true
+
+      # 배포 도구(wrangler)는 딸린 부품까지 package-lock.json 에 적힌 것만 받고, 설치 프로그램은 돌리지 않는다.
+      - name: 배포 도구 받기
+        if: env.HAS_TOKEN == 'true'
+        run: npm ci --ignore-scripts
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -80,7 +94,7 @@ jobs:
 
       - name: Cloudflare Pages 로 올리기
         if: env.HAS_TOKEN == 'true'
-        run: npx --yes wrangler@4.153.0 pages deploy dist --project-name matpin --branch main --commit-hash "$GITHUB_SHA"
+        run: npx --no wrangler pages deploy dist --project-name matpin --branch main --commit-hash "$GITHUB_SHA"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           # 계정 ID 는 비밀이 아니다(대시보드 주소에 그대로 보인다). 레포 Secrets 의 옛 CLOUDFLARE_ACCOUNT_ID 는

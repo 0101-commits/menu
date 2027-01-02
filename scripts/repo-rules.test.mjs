@@ -104,10 +104,25 @@ test('배포: 설치·빌드 작업에는 배포 키와 쓰기 권한이 없다'
   const head = yml.slice(0, yml.indexOf('\njobs:'));
   assert.doesNotMatch(head, /: write/);
   const jobs = yml.slice(yml.indexOf('\njobs:')).split(/\n(?= {2}[\w-]+:\n)/).slice(1);
-  const install = jobs.filter((j) => j.includes('npm ci'));
+  const install = jobs.filter((j) => /npm ci(?! --ignore-scripts)/.test(j));
   assert.equal(install.length, 1);
   assert.doesNotMatch(install[0], /secrets\.|: write/);
   for (const j of jobs.filter((x) => /: write/.test(x))) assert.match(j, /actions\/deploy-pages@/);
+});
+
+test('배포 도구는 딸린 부품까지 저장소에 정해 둔 것만 쓴다', () => {
+  // 버전만 적으면 딸린 부품은 배포하는 날의 것을 받는다. 그 도구가 배포 키를 읽는다.
+  const { devDependencies } = JSON.parse(read('package.json'));
+  assert.match(devDependencies.wrangler, /^\d+\.\d+\.\d+$/);
+  const { packages } = JSON.parse(read('package-lock.json'));
+  assert.equal(packages['node_modules/wrangler'].version, devDependencies.wrangler);
+  assert.deepEqual(Object.keys(packages).filter((k) => k && !packages[k].integrity), []);
+  const uses = { deploy: workflow('deploy'), 'deploy-worker': read('scripts/deploy-worker.mjs') };
+  for (const [name, src] of Object.entries(uses)) {
+    const code = src.split('\n').filter((l) => !/^\s*(#|\/\/)/.test(l)).join('\n');
+    assert.doesNotMatch(code, /wrangler@|npx (--yes|-y)|'--yes'/, name);
+    assert.match(code, /npx --no wrangler|'--no', 'wrangler'/, name);
+  }
 });
 
 test('배포본 자료: 첫 화면 메뉴는 하나, 전체 메뉴는 상세로 옮긴다', () => {

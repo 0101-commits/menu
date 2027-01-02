@@ -237,9 +237,29 @@ test('KV 읽기가 막힌 날에도 네이버·카카오는 답하고 구글은 
   assert.equal(hits.google, 0);
 });
 
+test('앱 주소에서 온 요청만 받고, 한 사람이 짧은 시간에 몰아 부르면 멈춘다', async () => {
+  const mod = await isolate();
+  const asked = [];
+  const limiter = (name, success) => ({ limit: async ({ key }) => { asked.push(`${name} ${key}`); return { success }; } });
+  const kv = fakeKv();
+  const env = (over) => makeEnv({ RATINGS: kv, QUOTA: brokenQuota, MISS_LIMIT: limiter('MISS', false), IDS_LIMIT: limiter('IDS', false), ...over });
+  const ask = async (path, origin, over) => (await mod.default.fetch(new Request(`https://w.example${path}`, { headers: { Origin: origin, 'CF-Connecting-IP': '10.0.0.1' } }), env(over), ctx)).status;
+  const paths = ['/?n=1', list(0, 5)];
+  for (const p of paths) {
+    assert.equal(await ask(p, 'https://example.com'), 403, `다른 주소 ${p}`);
+    assert.equal(await ask(p, ORIGIN, { ALLOWED_ORIGINS: '' }), 403, `허용 주소 설정이 빠짐 ${p}`);
+  }
+  assert.deepEqual(asked, []); // 막은 요청은 셈까지 가지 않는다
+  for (const p of paths) assert.equal(await ask(p, ORIGIN), 429, `상한을 넘김 ${p}`);
+  assert.deepEqual(asked, ['MISS 10.0.0.1', 'IDS 10.0.0.1']); // 사람(IP)마다 따로 센다
+  assert.deepEqual([hits, kv.puts], [{ google: 0, naver: 0, kakao: 0 }, 0]);
+});
+
 test('wrangler.toml 이 셈 클래스를 붙이고 구글 상한은 한 달 1,000건 안이다', () => {
   const toml = readFileSync(join(SRC, 'worker/wrangler.toml'), 'utf8');
   assert.match(toml, /name = "QUOTA"\s+class_name = "QuotaCounter"/);
   assert.match(toml, /new_sqlite_classes = \["QuotaCounter"\]/);
   assert.ok(Number(toml.match(/^DAILY_GOOGLE_LIMIT = "(\d+)"/m)[1]) * 31 <= 1000);
+  // 이 설정이 빠지면 overRate 는 그냥 통과시킨다
+  for (const name of ['MISS_LIMIT', 'IDS_LIMIT']) assert.match(toml, new RegExp(`\\[\\[ratelimits\\]\\]\\s+name = "${name}"\\s+namespace_id = "\\d+"\\s+simple = \\{ limit = [1-9]\\d*, period = 60 \\}`), name);
 });
