@@ -22,7 +22,7 @@ function googleUrl(place: Place) {
 // 사이드바가 좁을 때(모바일 320px) 세 버튼이 한 줄에 들어가야 한다.
 // 여유를 주지 않으면 "네이 / 버" 처럼 글자가 쪼개진다.
 const LINK_CLASS =
-  'flex items-center justify-center gap-1 flex-1 min-w-0 min-h-11 px-1.5 rounded-lg ' +
+  'flex items-center justify-center gap-1 flex-1 min-w-0 min-h-11 px-1.5 rounded-2xl ' +
   'bg-surface-fill hover:bg-surface-pressed transition-colors ' +
   'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
