@@ -55,12 +55,15 @@ export const SYNC_STAGES = {
 export function failureReport(steps, { runId, url }) {
   const failed = Object.entries(steps ?? {}).filter(([, s]) => s?.outcome === 'failure');
   const lines = [`실행 ${runId} 실패`, ''];
-  if (!failed.length) lines.push('- 실패 단계: **목록에 없는 단계**(준비·설치 등) — Actions 로그를 확인하세요.');
+  // 평점을 다 모으지 못한 날은 단계가 모두 성공하고, 데이터를 올린 뒤에 실행만 실패로 돌린다.
+  const stopped = steps?.ratings?.outputs?.stopped;
+  if (!failed.length && !(stopped && steps.commit?.outcome === 'success')) lines.push('- 실패 단계: **목록에 없는 단계**(준비·설치 등) — Actions 로그를 확인하세요.');
   for (const [id, s] of failed) {
     const stage = SYNC_STAGES[id] ?? { label: id, hint: '' };
     const hint = (id === 'fetch' && s.outputs?.reason) || stage.hint || 'Actions 로그를 확인하세요.';
     lines.push(`- 실패 단계: **${stage.label}** — ${hint}`);
   }
+  if (stopped) lines.push(`- 평점을 다 모으지 못함: ${stopped}. 모은 데까지만 반영하고 나머지는 예전 값을 씁니다.`);
   if (steps?.fetch?.outcome === 'failure' && steps?.ratings?.outcome === 'success') {
     lines.push('- 즐겨찾기 수집은 실패했지만 매칭·평점은 기존 장소 목록으로 계속 갱신했습니다.');
   }

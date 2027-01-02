@@ -22,6 +22,7 @@
 //   node scripts/ratings.mjs --missing=entry      평점 기록이 아예 없는 곳만 (새로 저장한 곳)
 //   node scripts/ratings.mjs --missing=entry,naver,kakao
 //                                                 + 네이버 칸이 없는 곳 · 카카오 ID 는 있는데 카카오 칸이 없는 곳
+//   node scripts/ratings.mjs --deadline=<초>      이 시각(date +%s)이 지나면 모은 데까지만 저장하고 끝낸다 (CI 용)
 //
 // 실패는 직전 정상 값을 지우지 않는다(lastError 만 단다) — 규칙은 scripts/lib/ratings-state.mjs settle().
 
@@ -39,6 +40,11 @@ const DEFAULT_DELAY = SOURCE === 'kakao' ? 700 : 1100;
 const DELAY = Number(A.delay ?? DEFAULT_DELAY);
 const MAX_RETRY = 4;
 const REFRESH_DAYS = A.force ? 0 : Number(A.refresh ?? 30);
+const DEADLINE = A.deadline ? Number(A.deadline) * 1000 : Infinity;
+// 한 소스가 연달아 이만큼 실패하면 이번 실행은 그 소스를 더 부르지 않는다(match.mjs 와 같은 규칙).
+// 연결이 안 되는 날은 한 곳에 재시도까지 50초가 들어 1,032곳이면 작업 제한(180분)을 넘긴다. 제한에 걸리면
+// 커밋도 실패 이슈도 돌지 않아, 먼저 받은 즐겨찾기까지 소리 없이 사라진다(2027-01-02).
+const ERR_STOP = 10;
 
 // 파서와 호출은 shared/parse-place.mjs 한 곳에 있다. Worker 도 같은 것을 쓴다.
 // 여기서는 타임아웃만 얹는다 — 네이버 페이지가 600KB 라 가끔 오래 끈다.
@@ -54,7 +60,9 @@ async function withRetry(fn, label) {
       return await fn();
     } catch (e) {
       const rate = String(e).includes('RATE_LIMIT');
-      if (i === MAX_RETRY - 1) return { error: String(e.message ?? e) };
+      // 연결 단계에서 죽으면 message 는 「fetch failed」 하나뿐이고 진짜 이유는 cause 에 있다.
+      const cause = e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : '';
+      if (i === MAX_RETRY - 1) return { error: String(e.message ?? e) + cause };
       const wait = rate ? 30000 * (i + 1) : 1500 * (i + 1);
       if (rate) console.log(`    레이트리밋(${label}) — ${wait / 1000}초 대기`);
       await sleep(wait);
@@ -121,7 +129,25 @@ let done = 0;
 
 const flush = () => writeJson(OUT, store);
 
+const LABEL = { naver: '네이버', kakao: '카카오' };
+const errRun = { naver: 0, kakao: 0 }; // 연달아 실패한 수
+const off = {}; // 멈춘 소스 → 마지막 오류
+
+function watch(source, r, name) {
+  if (!r.error) { errRun[source] = 0; return; }
+  // 처음 몇 건은 이유를 남긴다. 건수만 찍으면 왜 실패했는지 알 수 없다.
+  if (stat[`${source}Err`] <= 3) console.log(`::warning title=${LABEL[source]} 평점 오류::${name}: ${r.error}`);
+  if (++errRun[source] < ERR_STOP) return;
+  off[source] = r.error;
+  console.log(`::warning title=${LABEL[source]} 평점 수집 중단::연속 ${ERR_STOP}곳 실패. 마지막 오류: ${r.error}`);
+}
+
+const live = () => ['naver', 'kakao'].some((s) => (SOURCE === 'both' || SOURCE === s) && !off[s]);
+let timeUp = false;
+
 for (const p of targets) {
+  timeUp = Date.now() >= DEADLINE;
+  if (timeUp || !live()) break;
   const cur = (store[p.placeId] ??= { name: p.name });
   const now = new Date().toISOString();
 
@@ -129,22 +155,24 @@ for (const p of targets) {
   const wantNaver = miss ? miss.naver : A['retry-failed'] ? failed(cur.naver) : !isFresh(cur.naver);
   const wantKakao = miss ? miss.kakao : A['retry-failed'] ? failed(cur.kakao) : !kakaoFresh(cur, p);
 
-  if (SOURCE !== 'kakao' && wantNaver) {
+  if (SOURCE !== 'kakao' && !off.naver && wantNaver) {
     const r = await withRetry(() => getNaver(p.placeId), 'naver');
     if (r.error) stat.naverErr++;
     else if (r.gone) stat.gone++;
     else if (r.parseError) stat.parseErr++;
     else if (r.score === null) stat.naverNull++;
     else stat.naverOk++;
+    watch('naver', r, p.name);
     cur.naver = settle(cur.naver, r, now);
   }
 
-  if (SOURCE !== 'naver' && p.kakaoId && wantKakao) {
+  if (SOURCE !== 'naver' && !off.kakao && p.kakaoId && wantKakao) {
     if (SOURCE === 'both') await sleep(300);
     const r = await withRetry(() => getKakao(p.kakaoId), 'kakao');
     if (r.error) stat.kakaoErr++;
     else if (r.gone) stat.kakaoGone++;
     else stat.kakaoOk++;
+    watch('kakao', r, p.name);
     // 어느 카카오 ID 로 받은 값인지 남긴다. 매칭이 바뀌면 옛 ID 의 값을 새 가게에 붙이지 않는다.
     cur.kakao = settle(cur.kakao, r, now, { id: p.kakaoId });
   }
@@ -162,6 +190,16 @@ for (const p of targets) {
 flush();
 console.log(`\n완료 → ${OUT}`);
 console.log(JSON.stringify(stat));
+
+// 다 못 모았으면 이유를 남긴다. 동기화 워크플로가 이걸 보고, 모은 데까지 올린 뒤 실행을 실패로 끝내 이슈를 연다.
+const reasons = Object.entries(off).map(([s, e]) => `${LABEL[s]}가 연속 ${ERR_STOP}곳 실패해 멈춤(${e})`);
+if (timeUp) reasons.push('시간 한도가 되어 멈춤');
+if (reasons.length) {
+  const seen = done < targets.length ? `, ${targets.length}곳 중 ${done}곳까지 확인` : '';
+  const stopped = (reasons.join(', ') + seen).replace(/\s+/g, ' ');
+  console.log(`다 모으지 못함: ${stopped}`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `stopped=${stopped}\n`);
+}
 
 // 실제로 받은 게 있을 때만 남긴다. build-meta 가 이 시각으로 「평점 갱신일」을 쓴다.
 // 평점을 건너뛴 실행(동기화 빠른 반영, 보강 skip_ratings)이 갱신일을 그날로 덮던 것(2026-12-11).
