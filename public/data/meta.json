@@ -1,21 +1,21 @@
 {
   "version": 1,
-  "generatedAt": "2027-01-02T10:52:50.252Z",
-  "myplaceFetchedAt": "2027-01-02T10:52:05.052Z",
-  "ratingsAt": "2027-01-02T01:16:00.650Z",
+  "generatedAt": "2027-01-02T12:14:18.797Z",
+  "myplaceFetchedAt": "2027-01-02T11:22:05.634Z",
+  "ratingsAt": "2027-01-02T12:14:18.407Z",
   "places": {
     "total": 4127,
-    "withKakaoId": 3947,
+    "withKakaoId": 3971,
     "withGoogleId": 3511,
-    "closed": 4,
-    "infoChanged": 5
+    "closed": 5,
+    "infoChanged": 6
   },
   "ratings": {
-    "total": 4103,
-    "withNaver": 4102,
-    "withKakao": 3935,
+    "total": 4127,
+    "withNaver": 4125,
+    "withKakao": 3958,
     "withGoogle": 0,
-    "withHours": 4005,
-    "withMenus": 4025
+    "withHours": 4033,
+    "withMenus": 4057
   }
 }
