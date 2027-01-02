@@ -352,6 +352,7 @@ export default function App() {
       onNote={setNote}
       onVerdict={setVerdict}
       nav={detailNav}
+      snap={layout.desktop ? undefined : layout.snap}
     />
   );
   const page: PageProps = {
