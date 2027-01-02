@@ -924,6 +924,124 @@ it('build-ratings: 실패가 얹힌 칸은 직전 값을 내보내고 실패로 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// ---------- 평점 수집을 멈추는 때(연달아 실패, 시간 한도) ----------
+// ratings.mjs 를 가짜 fetch 로 돌린다. 기다림은 0초로 줄이고, 어느 소스를 몇 번 불렀는지 센다.
+function runRatings(argv, env = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matpin-ratings-'));
+  try {
+    const at = '2026-12-01T00:00:00.000Z';
+    const places = Array.from({ length: 14 }, (_, i) => ({
+      id: i + 1, name: `시험식당${i + 1}`, placeId: String(101 + i), kakaoId: String(201 + i),
+    }));
+    const store = Object.fromEntries(places.map((p) => [p.placeId, {
+      name: p.name, naver: { score: 4.4, at }, kakao: { score: 4.1, id: p.kakaoId, at },
+    }]));
+    fs.mkdirSync(path.join(dir, 'public/data'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'raw'));
+    fs.writeFileSync(path.join(dir, 'public/data/places.json'), JSON.stringify(places));
+    fs.writeFileSync(path.join(dir, 'raw/ratings.json'), JSON.stringify(store));
+    const stub = path.join(dir, 'stub.mjs');
+    fs.writeFileSync(stub, `
+      const calls = { naver: 0, kakao: 0 };
+      const realTimeout = globalThis.setTimeout;
+      globalThis.setTimeout = (fn, _ms, ...rest) => realTimeout(fn, 0, ...rest);
+      let clock = Number(process.env.STUB_CLOCK ?? 0); // 한 번 부를 때마다 1분 가는 시계
+      if (clock) Date.now = () => clock;
+      globalThis.fetch = async (url) => {
+        const source = String(url).includes('kakao.com') ? 'kakao' : 'naver';
+        const id = Number(String(url).match(/\\d+/g).at(-1));
+        calls[source]++;
+        if (clock) clock += 60000;
+        if (process.env.STUB_DOWN === source && !(process.env.STUB_FLAKY && id % 5 === 0)) {
+          throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_CONNECT_TIMEOUT', message: 'Connect Timeout Error' } });
+        }
+        return new Response('', { status: 404 }); // 사라짐. 정상 응답으로 친다
+      };
+      process.on('exit', () => console.log('CALLS ' + JSON.stringify(calls)));
+    `);
+    const output = path.join(dir, 'github-output.txt');
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(stub).href,
+      fileURLToPath(new URL('./ratings.mjs', import.meta.url)), ...argv],
+    { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output, ...env }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return {
+      calls: JSON.parse(r.stdout.match(/^CALLS (.*)$/m)[1]),
+      store: JSON.parse(fs.readFileSync(path.join(dir, 'raw/ratings.json'), 'utf8')),
+      stopped: fs.existsSync(output) ? (fs.readFileSync(output, 'utf8').match(/^stopped=(.*)$/m)?.[1] ?? '') : '',
+    };
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+it('한 소스가 연달아 10곳 실패하면 그 소스만 멈추고 다른 소스는 끝까지 받는다', () => {
+  // 2027-01-02: GitHub 서버가 카카오에 연결되지 않아 한 곳에 50초씩 들었고, 작업 제한(180분)에 걸려
+  // 먼저 받아 둔 즐겨찾기까지 통째로 사라졌다.
+  const kakao = runRatings(['--force'], { STUB_DOWN: 'kakao' });
+  assert.deepEqual(kakao.calls, { naver: 14, kakao: 40 }); // 10곳 × 네 번씩
+  assert.match(kakao.stopped, /카카오/);
+  assert.match(kakao.stopped, /UND_ERR_CONNECT_TIMEOUT/, '연결 실패의 진짜 이유(cause)가 안 남는다');
+  for (const id of ['101', '114']) assert.equal(kakao.store[id].kakao.score, 4.1, `${id}: 못 받은 곳은 직전 값 그대로`);
+  assert.equal(kakao.store['114'].naver.gone, true);
+  const naver = runRatings(['--force'], { STUB_DOWN: 'naver' });
+  assert.deepEqual(naver.calls, { naver: 40, kakao: 14 });
+  assert.match(naver.stopped, /네이버/);
+});
+
+it('모을 소스가 하나도 안 남으면 남은 곳을 헛돌지 않고 끝낸다', () => {
+  const r = runRatings(['--force', '--source=kakao'], { STUB_DOWN: 'kakao' });
+  assert.deepEqual(r.calls, { naver: 0, kakao: 40 });
+  assert.match(r.stopped, /14곳 중 10곳/);
+});
+
+it('실패가 이어지지 않으면 멈추지 않는다', () => {
+  const r = runRatings(['--force'], { STUB_DOWN: 'kakao', STUB_FLAKY: '1' }); // 205, 210 은 성공
+  assert.deepEqual(r.calls, { naver: 14, kakao: 12 * 4 + 2 });
+  assert.equal(r.stopped, '');
+});
+
+it('시간 한도가 되면 모은 데까지 저장하고 정상으로 끝낸다', () => {
+  const start = 1_800_000_000; // 초
+  const r = runRatings(['--force', '--source=naver', `--deadline=${start + 5 * 60}`], { STUB_CLOCK: String(start * 1000) });
+  assert.equal(r.calls.naver, 5);
+  assert.equal(r.store['105'].naver.gone, true);
+  assert.equal(r.store['106'].naver.score, 4.4);
+  assert.match(r.stopped, /14곳 중 5곳/);
+});
+
+it('실패 이슈는 평점을 다 모으지 못한 이유를 적는다', () => {
+  const ok = { outcome: 'success', outputs: {} };
+  const ratings = { outcome: 'success', outputs: { stopped: '카카오가 연속 10곳 실패해 멈춤(fetch failed)' } };
+  const body = failureReport({ fetch: ok, ratings, commit: ok }, { runId: 3, url: 'u' });
+  assert.match(body, /카카오가 연속 10곳 실패해 멈춤/);
+  assert.ok(!body.includes('목록에 없는 단계'), body);
+  // 커밋까지 못 갔으면 다른 실패가 또 있다는 뜻이라 그 줄은 남긴다.
+  assert.match(failureReport({ ratings }, { runId: 4, url: 'u' }), /목록에 없는 단계/);
+});
+
+it('sync-myplace.yml: 새 가게 평점을 먼저 모으고, 작업 제한 전에 멈춘다', () => {
+  const ratings = workflowSteps('sync-myplace.yml').find((s) => s.id === 'ratings');
+  const runs = ratings.block.split('\n').filter((l) => /^\s+node scripts\/ratings\.mjs /.test(l));
+  assert.equal(runs.length, 2);
+  assert.match(runs[0], /--missing=entry,naver,kakao/, '시간이 모자란 날에는 새 가게 평점이 빈 채로 남는다');
+  assert.match(runs[1], /--shard=/);
+  for (const line of runs) assert.match(line, /--deadline=\$DEADLINE/);
+  const text = fs.readFileSync(new URL('../.github/workflows/sync-myplace.yml', import.meta.url), 'utf8');
+  const limit = Number(text.match(/^ {4}timeout-minutes: (\d+)/m)[1]);
+  const budget = Number(ratings.block.match(/DEADLINE=\$\(\( \$\(date \+%s\) \+ (\d+) \* 60 \)\)/)?.[1]);
+  // 앞 단계(매칭이 막히면 20분)와 마지막 한 곳의 재시도(최대 10분), 시험과 커밋이 남은 시간에 들어가야 한다.
+  assert.ok(budget <= limit - 40, `평점 수집 ${budget}분에 앞뒤 단계를 더하면 작업 제한 ${limit}분을 넘길 수 있다`);
+});
+
+it('sync-myplace.yml, enrich.yml: 평점을 다 못 모은 날은 모은 데까지 올린 뒤 실행을 실패로 끝낸다', () => {
+  for (const file of ['sync-myplace.yml', 'enrich.yml']) {
+    const steps = workflowSteps(file);
+    const ratings = steps.find((s) => s.id === 'ratings');
+    assert.match(ratings?.block ?? '', /node scripts\/ratings\.mjs /, `${file}: 평점 단계에 id 가 없어 stopped 를 읽지 못한다`);
+    const gate = steps.findIndex((s) => /steps\.ratings\.outputs\.stopped/.test(s.if) && /exit 1/.test(s.block));
+    assert.ok(gate >= 0, `${file}: 다 못 모은 날도 성공으로 끝나 아무도 모른다`);
+    assert.ok(gate > steps.findIndex((s) => s.name === '배포 깨우기'), `${file}: 올리기 전에 실패로 돌리면 모은 것이 사라진다`);
+  }
+});
+
 // ---------- 평점 복원(항목별 수집 시각) ----------
 it('복원은 항목·소스마다 실제 수집 시각을 쓴다(얕은 복제의 마지막 커밋 날짜를 모든 항목에 찍지 않는다)', () => {
   const published = {

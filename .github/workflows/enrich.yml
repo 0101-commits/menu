@@ -153,6 +153,7 @@ jobs:
       # 파서를 고친 뒤에는 --force 를 같이 줘야 한다 — 30일 주기 때문에 그냥 돌리면
       # 이미 받아 둔 옛 수집분을 건너뛰고 새 필드가 한 달 뒤에야 들어온다.
       - name: 평점 수집
+        id: ratings
         if: ${{ !inputs.skip_ratings }}
         env:
           SOURCES: ${{ inputs.sources || 'kakao' }}
@@ -244,3 +245,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run deploy.yml --ref main
+
+      # 한 소스가 연달아 실패해 멈춘 날. 모은 데까지는 위에서 올렸고, 성공으로 끝나면 아무도 모르니 실패로 돌린다.
+      - name: 평점을 다 못 모은 것 알리기
+        if: steps.ratings.outputs.stopped != ''
+        env:
+          REASON: ${{ steps.ratings.outputs.stopped }}
+        run: |
+          echo "::error title=평점을 다 모으지 못함::${REASON}"
+          exit 1
